@@ -1,0 +1,17 @@
+[package]
+name = "llt-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "llt"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+llt-ipc = { path = "../llt-ipc" }
+
+[lints]
+workspace = true

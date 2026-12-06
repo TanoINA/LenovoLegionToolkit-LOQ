@@ -1,0 +1,91 @@
+// Material 3 Expressive Design Tokens + 29-Locale I18n Globals for Lenovo Legion Toolkit
+
+export global Theme {
+    in-out property <bool> is-dark: true;
+
+    // 5-Step Material 3 Tonal Surface Ladder
+    out property <color> surface: is-dark ? #0F1115 : #F5F7FA;
+    out property <color> surface-container-low: is-dark ? #15181E : #EDF1F7;
+    out property <color> surface-container: is-dark ? #1B1F27 : #FFFFFF;
+    out property <color> surface-container-high: is-dark ? #232833 : #E8EEF6;
+    out property <color> surface-container-highest: is-dark ? #2C3341 : #DCE4F0;
+
+    // Primary / Secondary / Tertiary Accent Roles
+    out property <color> primary: is-dark ? #76B9FF : #0B57D0;
+    out property <color> on-primary: is-dark ? #002F5C : #FFFFFF;
+    out property <color> primary-container: is-dark ? #163A63 : #D3E3FD;
+    out property <color> on-primary-container: is-dark ? #D4E7FF : #041E49;
+
+    out property <color> secondary-container: is-dark ? #252E3E : #E2E8F4;
+    out property <color> on-secondary-container: is-dark ? #D0DCF0 : #1E293B;
+
+    out property <color> tertiary: is-dark ? #C7A6FF : #6D28D9;
+    out property <color> tertiary-container: is-dark ? #342450 : #EDE9FE;
+    out property <color> on-tertiary-container: is-dark ? #EBDEFF : #3B0764;
+
+    // Typography & Outline Roles
+    out property <color> text-primary: is-dark ? #E8ECF4 : #111827;
+    out property <color> text-secondary: is-dark ? #9BA4B5 : #4B5563;
+    out property <color> text-muted: is-dark ? #6E7789 : #6B7280;
+    out property <color> outline: is-dark ? #3A4252 : #CBD5E1;
+    out property <color> outline-variant: is-dark ? #262C38 : #E2E8F0;
+
+    // Semantic Status Roles (Tonal Containers + Foreground)
+    out property <color> success: is-dark ? #4ADE80 : #15803D;
+    out property <color> success-container: is-dark ? #143324 : #DCFCE7;
+    out property <color> on-success-container: is-dark ? #B8F5CE : #14532D;
+
+    out property <color> warning: is-dark ? #FBBF24 : #B45309;
+    out property <color> warning-container: is-dark ? #382B10 : #FEF3C7;
+    out property <color> on-warning-container: is-dark ? #FDE6A8 : #78350F;
+
+    out property <color> danger: is-dark ? #F87171 : #B91C1C;
+    out property <color> danger-container: is-dark ? #3D1A1D : #FEE2E2;
+    out property <color> on-danger-container: is-dark ? #FECACA : #7F1D1D;
+
+    // Scrim & Legacy Aliases for Subcomponents
+    out property <color> scrim: #00000099;
+    out property <color> accent: primary;
+    out property <color> bg-card: surface-container;
+    out property <color> bg-card-hover: surface-container-high;
+    out property <color> border: outline-variant;
+
+    // Material 3 Shape Scale
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 12px;
+    out property <length> radius-lg: 16px;
+    out property <length> radius-xl: 20px;
+    out property <length> radius-pill: 999px;
+}
+
+export global I18n {
+    in-out property <string> locale: "en";
+    in-out property <string> nav-dashboard: "Dashboard";
+    in-out property <string> nav-keyboard: "Keyboard";
+    in-out property <string> nav-battery: "Battery";
+    in-out property <string> nav-automation: "Automation";
+    in-out property <string> nav-macro: "Macro";
+    in-out property <string> nav-packages: "Packages";
+    in-out property <string> nav-pluto: "Pluto & Plugins";
+    in-out property <string> nav-settings: "Settings";
+    in-out property <string> nav-donate: "Donate";
+    in-out property <string> nav-about: "About";
+
+    in-out property <string> section-power: "Power";
+    in-out property <string> section-graphics: "Graphics";
+    in-out property <string> section-display: "Display";
+    in-out property <string> section-other: "Other";
+
+    in-out property <string> power-mode: "Power Mode";
+    in-out property <string> battery-mode: "Battery Mode";
+    in-out property <string> hybrid-mode: "GPU Working Mode";
+    in-out property <string> discrete-gpu: "Discrete GPU";
+    in-out property <string> overclock-gpu: "Overclock GPU";
+    in-out property <string> resolution: "Resolution";
+    in-out property <string> refresh-rate: "Refresh Rate";
+    in-out property <string> hdr: "HDR";
+    in-out property <string> overdrive: "Over Drive";
+    in-out property <string> touchpad-lock: "Touchpad Lock";
+    in-out property <string> fn-lock: "Fn Lock";
+    in-out property <string> win-key-lock: "Win Key";
+}

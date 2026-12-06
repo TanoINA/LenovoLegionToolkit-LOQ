@@ -1,0 +1,4 @@
+/target/
+/installer/staging/
+/installer/build_installer/
+**/*.rs.bk

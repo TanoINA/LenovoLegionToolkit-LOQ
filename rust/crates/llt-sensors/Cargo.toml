@@ -1,0 +1,19 @@
+[package]
+name = "llt-sensors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+llt-core = { path = "../llt-core" }
+llt-hw = { path = "../llt-hw" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+windows = { workspace = true }

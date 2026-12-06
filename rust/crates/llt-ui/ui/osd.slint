@@ -1,0 +1,128 @@
+// Frameless Topmost Live Telemetry OSD Window (Panel + Bar styles, native drag when unlocked)
+
+export component OsdWindow inherits Window {
+    title: "Lenovo Legion Toolkit OSD";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+
+    in-out property <int> osd-style: 0; // 0 = Panel, 1 = Bar
+    in-out property <bool> is-locked: false;
+    in-out property <color> bg-color: #161A22D8;
+    in-out property <color> category-color: #76B9FF;
+    in-out property <color> label-color: #9BA4B5;
+    in-out property <color> value-color: #F3F6FB;
+    in-out property <length> font-size-px: 11.5px;
+
+    in-out property <string> fps-text: "--";
+    in-out property <string> low-fps-text: "--";
+    in-out property <string> frametime-text: "-- ms";
+    in-out property <color> fps-color: #FFFFFF;
+
+    in-out property <string> cpu-usage-text: "--%";
+    in-out property <string> cpu-clock-text: "-- MHz";
+    in-out property <string> cpu-temp-text: "-- C";
+    in-out property <string> cpu-fan-text: "-- RPM";
+    in-out property <color> cpu-temp-color: #FFFFFF;
+
+    in-out property <string> gpu-usage-text: "--%";
+    in-out property <string> gpu-clock-text: "-- MHz";
+    in-out property <string> gpu-temp-text: "-- C";
+    in-out property <string> gpu-vram-text: "-- GB";
+    in-out property <string> gpu-fan-text: "-- RPM";
+    in-out property <color> gpu-temp-color: #FFFFFF;
+
+    in-out property <string> ram-text: "--%";
+    in-out property <string> disk-text: "-- C";
+
+    callback start-drag();
+
+    width: osd-style == 1 ? 660px : 244px;
+    height: osd-style == 1 ? 38px : 264px;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 10px;
+        background: root.bg-color;
+        border-width: 1px;
+        border-color: root.is-locked ? #FFFFFF1F : #76B9FF66;
+
+        TouchArea {
+            enabled: !root.is-locked;
+            mouse-cursor: root.is-locked ? default : move;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.start-drag();
+                }
+            }
+        }
+
+        if root.osd-style == 0 : VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "PERFORMANCE"; font-size: 10px; font-weight: 700; color: root.category-color; }
+                Text { text: root.is-locked ? "LOCKED" : "DRAG"; font-size: 9px; color: root.label-color; }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "FPS / 1%"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.fps-text + " / " + root.low-fps-text; font-size: root.font-size-px; font-weight: 700; color: root.fps-color; }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "Frametime"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.frametime-text; font-size: root.font-size-px; font-weight: 600; color: root.value-color; }
+            }
+
+            Text { text: "CPU"; font-size: 10px; font-weight: 700; color: root.category-color; }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "Load / Clock"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.cpu-usage-text + "  " + root.cpu-clock-text; font-size: root.font-size-px; font-weight: 600; color: root.value-color; }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "Temp / Fan"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.cpu-temp-text + "  " + root.cpu-fan-text; font-size: root.font-size-px; font-weight: 700; color: root.cpu-temp-color; }
+            }
+
+            Text { text: "GPU"; font-size: 10px; font-weight: 700; color: root.category-color; }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "Load / Clock"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.gpu-usage-text + "  " + root.gpu-clock-text; font-size: root.font-size-px; font-weight: 600; color: root.value-color; }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "Temp / Fan"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.gpu-temp-text + "  " + root.gpu-fan-text; font-size: root.font-size-px; font-weight: 700; color: root.gpu-temp-color; }
+            }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "VRAM"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.gpu-vram-text; font-size: root.font-size-px; font-weight: 600; color: root.value-color; }
+            }
+
+            Text { text: "SYSTEM"; font-size: 10px; font-weight: 700; color: root.category-color; }
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: "RAM / SSD"; font-size: root.font-size-px; color: root.label-color; }
+                Text { text: root.ram-text + "  " + root.disk-text; font-size: root.font-size-px; font-weight: 600; color: root.value-color; }
+            }
+        }
+
+        if root.osd-style == 1 : HorizontalLayout {
+            padding-left: 14px; padding-right: 14px;
+            spacing: 14px;
+            alignment: center;
+            Text { text: "FPS " + root.fps-text; font-size: root.font-size-px; font-weight: 700; color: root.fps-color; vertical-alignment: center; }
+            Text { text: "CPU " + root.cpu-usage-text + " " + root.cpu-temp-text + " " + root.cpu-fan-text; font-size: root.font-size-px; font-weight: 600; color: root.cpu-temp-color; vertical-alignment: center; }
+            Text { text: "GPU " + root.gpu-usage-text + " " + root.gpu-temp-text + " " + root.gpu-fan-text; font-size: root.font-size-px; font-weight: 600; color: root.gpu-temp-color; vertical-alignment: center; }
+            Text { text: "RAM " + root.ram-text; font-size: root.font-size-px; font-weight: 600; color: root.value-color; vertical-alignment: center; }
+        }
+    }
+}

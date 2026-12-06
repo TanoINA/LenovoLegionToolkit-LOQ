@@ -1,0 +1,19 @@
+[package]
+name = "llt-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "llt-probe"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+llt-hw = { path = "../llt-hw" }
+llt-rgb = { path = "../llt-rgb" }
+llt-sensors = { path = "../llt-sensors" }

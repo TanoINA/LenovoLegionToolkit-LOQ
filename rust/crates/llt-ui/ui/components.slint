@@ -1,0 +1,387 @@
+// Material 3 Expressive Reusable UI Components
+import { Theme } from "theme.slint";
+import { M3Icon } from "icons.slint";
+
+export component M3Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.outline-variant;
+    horizontal-stretch: 1;
+}
+
+export component M3Chip inherits Rectangle {
+    in property <string> label;
+    // "neutral" | "primary" | "success" | "warning" | "danger" | "tertiary"
+    in property <string> tone: "neutral";
+
+    height: 26px;
+    border-radius: Theme.radius-pill;
+    background: tone == "primary" ? Theme.primary-container
+        : tone == "success" ? Theme.success-container
+        : tone == "warning" ? Theme.warning-container
+        : tone == "danger" ? Theme.danger-container
+        : tone == "tertiary" ? Theme.tertiary-container
+        : Theme.secondary-container;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.tone == "primary" ? Theme.on-primary-container
+                : root.tone == "success" ? Theme.on-success-container
+                : root.tone == "warning" ? Theme.on-warning-container
+                : root.tone == "danger" ? Theme.on-danger-container
+                : root.tone == "tertiary" ? Theme.on-tertiary-container
+                : Theme.on-secondary-container;
+        }
+    }
+}
+
+export component M3Button inherits Rectangle {
+    in property <string> label;
+    in property <string> icon: "";
+    // "filled" | "tonal" | "outlined" | "danger"
+    in property <string> variant: "tonal";
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    min-width: 72px;
+    border-radius: Theme.radius-pill;
+    border-width: variant == "outlined" ? 1px : 0px;
+    border-color: Theme.outline;
+    opacity: enabled ? 1.0 : 0.45;
+    background: !enabled ? Theme.surface-container-high
+        : ta.pressed ? (
+            variant == "filled" ? Theme.primary.darker(0.15)
+            : variant == "danger" ? Theme.danger-container.darker(0.15)
+            : Theme.surface-container-highest
+        )
+        : ta.has-hover ? (
+            variant == "filled" ? Theme.primary.brighter(0.08)
+            : variant == "danger" ? Theme.danger-container.brighter(0.1)
+            : variant == "outlined" ? Theme.surface-container-high
+            : Theme.secondary-container.brighter(0.12)
+        )
+        : (
+            variant == "filled" ? Theme.primary
+            : variant == "danger" ? Theme.danger-container
+            : variant == "outlined" ? transparent
+            : Theme.secondary-container
+        );
+
+    animate background { duration: 120ms; }
+
+    property <color> fg: variant == "filled" ? Theme.on-primary
+        : variant == "danger" ? Theme.on-danger-container
+        : variant == "outlined" ? Theme.text-primary
+        : Theme.on-secondary-container;
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "" : M3Icon {
+            name: root.icon;
+            icon-size: 16px;
+            icon-color: root.fg;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.label;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: root.fg;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component M3IconButton inherits Rectangle {
+    in property <string> icon: "tune";
+    in property <string> tooltip: "";
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 34px;
+    height: 34px;
+    border-radius: Theme.radius-pill;
+    opacity: enabled ? 1.0 : 0.45;
+    background: active ? Theme.primary-container
+        : ta.pressed ? Theme.surface-container-highest
+        : ta.has-hover ? Theme.surface-container-high
+        : transparent;
+
+    animate background { duration: 120ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    M3Icon {
+        name: root.icon;
+        icon-size: 18px;
+        icon-color: root.active ? Theme.on-primary-container : Theme.text-secondary;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component M3NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 40px;
+    border-radius: Theme.radius-pill;
+    background: active ? Theme.primary-container
+        : ta.pressed ? Theme.surface-container-highest
+        : ta.has-hover ? Theme.surface-container-high
+        : transparent;
+
+    animate background { duration: 140ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: start;
+
+        M3Icon {
+            name: root.icon;
+            icon-size: 18px;
+            icon-color: root.active ? Theme.on-primary-container : Theme.text-secondary;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Theme.on-primary-container : Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle: "";
+    alignment: space-between;
+    spacing: 12px;
+
+    VerticalLayout {
+        spacing: 3px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        if root.subtitle != "" : Text {
+            text: root.subtitle;
+            font-size: 12.5px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+export component GroupedSection inherits Rectangle {
+    in property <string> title;
+    in property <string> icon: "";
+
+    background: Theme.surface-container;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            if root.icon != "" : M3Icon {
+                name: root.icon;
+                icon-size: 16px;
+                icon-color: Theme.primary;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.title;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+            }
+        }
+
+        @children
+    }
+}
+
+export component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle: "";
+    min-height: 40px;
+    spacing: 12px;
+    alignment: space-between;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+        if root.subtitle != "" : Text {
+            text: root.subtitle;
+            font-size: 11.5px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        @children
+    }
+}
+
+export component MetricBar inherits Rectangle {
+    in property <float> progress: 0.0;
+    in property <color> bar-color: Theme.primary;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.surface-container-highest;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        width: parent.width * max(0.0, min(1.0, root.progress));
+        border-radius: 3px;
+        background: root.bar-color;
+        animate width { duration: 220ms; easing: ease-out; }
+    }
+}
+
+export component HeroTelemetryCard inherits Rectangle {
+    in property <string> label;
+    in property <string> hardware-name;
+    in property <string> icon: "cpu";
+    in property <string> primary-value;
+    in property <string> badge-text: "";
+    in property <string> badge-tone: "primary";
+    in property <float> progress: 0.0;
+    in property <color> progress-color: Theme.primary;
+    in property <string> stat1-label;
+    in property <string> stat1-value;
+    in property <string> stat2-label;
+    in property <string> stat2-value;
+    in property <string> stat3-label: "";
+    in property <string> stat3-value: "";
+
+    background: Theme.surface-container;
+    border-radius: Theme.radius-xl;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 30px; height: 30px;
+                    border-radius: 10px;
+                    background: Theme.primary-container;
+                    M3Icon {
+                        name: root.icon;
+                        icon-size: 16px;
+                        icon-color: Theme.on-primary-container;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: root.label; font-size: 11px; font-weight: 700; color: Theme.text-secondary; }
+                    Text { text: root.hardware-name; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+                }
+            }
+            if root.badge-text != "" : M3Chip {
+                label: root.badge-text;
+                tone: root.badge-tone;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        // Expressive Display Metric
+        Text {
+            text: root.primary-value;
+            font-size: 28px;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+
+        MetricBar {
+            progress: root.progress;
+            bar-color: root.progress-color;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: root.stat1-label; font-size: 11px; color: Theme.text-muted; }
+                Text { text: root.stat1-value; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: root.stat2-label; font-size: 11px; color: Theme.text-muted; }
+                Text { text: root.stat2-value; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+            }
+            if root.stat3-label != "" : VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: root.stat3-label; font-size: 11px; color: Theme.text-muted; }
+                Text { text: root.stat3-value; font-size: 13px; font-weight: 600; color: Theme.text-primary; }
+            }
+        }
+    }
+}

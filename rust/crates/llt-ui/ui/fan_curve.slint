@@ -1,0 +1,204 @@
+// Material 3 Expressive Interactive 10-Point SVG Polyline Fan Curve Editor
+import { Theme } from "theme.slint";
+import { M3Button, M3Chip } from "components.slint";
+
+export component FanCurveEditor inherits Rectangle {
+    in-out property <[int]> points: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    in-out property <[int]> temps: [40, 45, 50, 55, 60, 65, 70, 75, 80, 85];
+    in-out property <string> tooltip: "Click any chart column or use +/- to adjust fan curve";
+    in-out property <int> hovered-idx: -1;
+    callback point-changed(int, int);
+    callback reset-requested();
+
+    pure function p-val(i: int) -> int {
+        i < root.points.length ? max(0, min(10, root.points[i])) : 0
+    }
+    pure function p-y(i: int) -> float {
+        195.0 - (root.p-val(i) * 17.5)
+    }
+    pure function p-rpm(level: int) -> int {
+        level <= 0 ? 0 : 1000 + level * 400
+    }
+
+    background: Theme.surface-container-low;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 10px;
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: "Custom 10-Point Fan Curve";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: root.hovered-idx >= 0 && root.hovered-idx < root.temps.length
+                        ? "Point " + (root.hovered-idx + 1) + ": " + root.temps[root.hovered-idx] + " C @ " + root.p-rpm(root.p-val(root.hovered-idx)) + " RPM (Level " + root.p-val(root.hovered-idx) + "/10)"
+                        : root.tooltip;
+                    font-size: 11.5px;
+                    color: Theme.primary;
+                }
+            }
+            M3Button {
+                label: "Reset Curve";
+                variant: "outlined";
+                clicked => { root.reset-requested(); }
+            }
+        }
+
+        // Interactive SVG Polyline + Shaded Area Chart
+        chart := Rectangle {
+            height: 196px;
+            border-radius: Theme.radius-md;
+            background: Theme.surface-container;
+            border-width: 1px;
+            border-color: Theme.outline-variant;
+            clip: true;
+
+            // Horizontal reference gridlines (25%, 50%, 75%, 100%)
+            for lvl in [0, 1, 2, 3] : Rectangle {
+                x: 8px;
+                width: parent.width - 16px;
+                y: 16px + lvl * 42px;
+                height: 1px;
+                background: Theme.outline-variant;
+            }
+
+            // Shaded area fill beneath the 10-point polyline
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1000; viewbox-height: 210;
+                fill: Theme.primary.with-alpha(0.16);
+                MoveTo { x: 50; y: 205; }
+                LineTo { x: 50;  y: root.p-y(0); }
+                LineTo { x: 150; y: root.p-y(1); }
+                LineTo { x: 250; y: root.p-y(2); }
+                LineTo { x: 350; y: root.p-y(3); }
+                LineTo { x: 450; y: root.p-y(4); }
+                LineTo { x: 550; y: root.p-y(5); }
+                LineTo { x: 650; y: root.p-y(6); }
+                LineTo { x: 750; y: root.p-y(7); }
+                LineTo { x: 850; y: root.p-y(8); }
+                LineTo { x: 950; y: root.p-y(9); }
+                LineTo { x: 950; y: 205; }
+                Close {}
+            }
+
+            // Continuous Material 3 primary polyline
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-x: 0; viewbox-y: 0; viewbox-width: 1000; viewbox-height: 210;
+                stroke: Theme.primary;
+                stroke-width: 3px;
+                MoveTo { x: 50;  y: root.p-y(0); }
+                LineTo { x: 150; y: root.p-y(1); }
+                LineTo { x: 250; y: root.p-y(2); }
+                LineTo { x: 350; y: root.p-y(3); }
+                LineTo { x: 450; y: root.p-y(4); }
+                LineTo { x: 550; y: root.p-y(5); }
+                LineTo { x: 650; y: root.p-y(6); }
+                LineTo { x: 750; y: root.p-y(7); }
+                LineTo { x: 850; y: root.p-y(8); }
+                LineTo { x: 950; y: root.p-y(9); }
+            }
+
+            // 10 interactive vertical columns + circular handle nodes
+            HorizontalLayout {
+                width: 100%;
+                height: 100%;
+                for val[idx] in root.points : Rectangle {
+                    horizontal-stretch: 1;
+                    background: col-ta.has-hover ? Theme.primary.with-alpha(0.06) : transparent;
+
+                    col-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                root.hovered-idx = idx;
+                            } else if (root.hovered-idx == idx) {
+                                root.hovered-idx = -1;
+                            }
+                        }
+                        clicked => {
+                            let ratio = 1.0 - (self.mouse-y / max(1px, parent.height));
+                            let next-level = max(0, min(10, round(ratio * 10.0)));
+                            root.point-changed(idx, next-level);
+                        }
+                    }
+
+                    // Active point dot aligned to polyline vertex
+                    Rectangle {
+                        width: col-ta.has-hover ? 14px : 11px;
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height * (root.p-y(idx) / 210.0)) - (self.height / 2);
+                        background: col-ta.has-hover ? Theme.on-primary-container : Theme.primary;
+                        border-width: 2px;
+                        border-color: Theme.surface-container;
+                        animate width { duration: 100ms; }
+                    }
+                }
+            }
+        }
+
+        // Precision +/- Steppers + Temperature & Level Labels
+        HorizontalLayout {
+            spacing: 4px;
+            for val[idx] in root.points : VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                alignment: center;
+
+                Text {
+                    text: idx < root.temps.length ? root.temps[idx] + "C" : "";
+                    font-size: 10.5px;
+                    font-weight: 600;
+                    color: root.hovered-idx == idx ? Theme.primary : Theme.text-secondary;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 2px;
+                    alignment: center;
+                    Rectangle {
+                        width: 20px; height: 20px;
+                        border-radius: 6px;
+                        background: dec-ta.has-hover ? Theme.surface-container-highest : Theme.surface-container-high;
+                        Text { text: "-"; font-size: 12px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        dec-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.point-changed(idx, max(0, val - 1)); }
+                        }
+                    }
+                    Rectangle {
+                        width: 20px; height: 20px;
+                        border-radius: 6px;
+                        background: inc-ta.has-hover ? Theme.surface-container-highest : Theme.surface-container-high;
+                        Text { text: "+"; font-size: 12px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; vertical-alignment: center; }
+                        inc-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.point-changed(idx, min(10, val + 1)); }
+                        }
+                    }
+                }
+                Text {
+                    text: (root.p-rpm(val) / 1000) + "." + (mod(root.p-rpm(val), 1000) / 100) + "k";
+                    font-size: 10px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

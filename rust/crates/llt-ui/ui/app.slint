@@ -1,0 +1,1677 @@
+// Lenovo Legion Toolkit (LOQ Edition) — Pure Rust + Slint Material 3 Expressive Shell
+import { Button, ComboBox, HorizontalBox, LineEdit, ScrollView, Slider, Switch, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Theme, I18n } from "theme.slint";
+import { M3Icon } from "icons.slint";
+import { M3Button, M3Chip, M3Divider, M3IconButton, M3NavItem, GroupedSection, HeroTelemetryCard, MetricBar, PageHeader, SettingRow } from "components.slint";
+import { FanCurveEditor } from "fan_curve.slint";
+import { FourZoneRgbPanel, SpectrumRgbPanel, LampArrayPanel } from "spectrum_editor.slint";
+import { OsdWindow } from "osd.slint";
+
+export { Theme, I18n, OsdWindow }
+
+export struct PipelineRow {
+    id: string,
+    name: string,
+    trigger-summary: string,
+    steps-summary: string,
+    is-quick-action: bool,
+    is-exclusive: bool,
+}
+
+export struct PluginRow {
+    id: string,
+    name: string,
+    version: string,
+    author: string,
+    description: string,
+    permissions: string,
+    status: string,
+}
+
+export component MainWindow inherits Window {
+    title: "Lenovo Legion Toolkit";
+    icon: @image-url("assets/icon.png");
+    min-width: 780px;
+    min-height: 600px;
+    preferred-width: 1120px;
+    preferred-height: 760px;
+    background: Theme.surface;
+
+    // Navigation & Chrome State
+    in-out property <int> active-page: 0;
+    in-out property <bool> compact-mode: false;
+    in-out property <bool> show-log-badge: false;
+    in-out property <string> app-version: "2.38.0";
+    in-out property <string> device-model: "Detecting hardware...";
+    in-out property <string> device-bios: "-";
+    in-out property <string> device-series: "-";
+    in-out property <string> device-serial: "-";
+    in-out property <string> status-banner: "";
+    in-out property <bool> status-is-error: false;
+
+    // Live Telemetry State
+    in-out property <string> cpu-name: "CPU";
+    in-out property <float> cpu-util-pct: 0;
+    in-out property <string> cpu-clock-text: "- MHz";
+    in-out property <string> cpu-temp-text: "- C";
+    in-out property <string> cpu-fan-text: "- RPM";
+    in-out property <float> cpu-temp-progress: 0.0;
+
+    in-out property <string> gpu-name: "Discrete GPU";
+    in-out property <string> gpu-state-text: "Unknown";
+    in-out property <int> gpu-state-code: 0; // 0=Off/Unknown, 1=Inactive, 2=Active, 3=MonitorConnected
+    in-out property <float> gpu-util-pct: 0;
+    in-out property <string> gpu-clock-text: "- MHz";
+    in-out property <string> gpu-temp-text: "- C";
+    in-out property <string> gpu-fan-text: "- RPM";
+    in-out property <string> gpu-vram-text: "- GB";
+    in-out property <float> gpu-temp-progress: 0.0;
+
+    in-out property <string> mobo-temp-text: "- C";
+    in-out property <string> ram-summary-text: "- / - GB";
+    in-out property <float> ram-util-pct: 0;
+    in-out property <string> disk1-temp-text: "- C";
+    in-out property <string> disk2-temp-text: "- C";
+    in-out property <string> fps-summary-text: "FPS: --";
+    in-out property <string> pawnio-status-text: "Native Win32 + NVAPI";
+
+    // Dashboard Feature Controls (Hydrated from real hardware)
+    in-out property <int> power-mode-idx: 1;
+    in-out property <int> battery-mode-idx: 1;
+    in-out property <int> always-on-usb-idx: 0;
+    in-out property <int> hybrid-mode-idx: 0;
+    in-out property <[string]> resolutions-model: ["1920x1080"];
+    in-out property <int> resolution-idx: 0;
+    in-out property <[string]> refresh-rates-model: ["60 Hz", "144 Hz"];
+    in-out property <int> refresh-rate-idx: 0;
+    in-out property <[string]> dpi-scales-model: ["100%", "125%", "150%"];
+    in-out property <int> dpi-scale-idx: 0;
+    in-out property <bool> hdr-on: false;
+    in-out property <bool> over-drive-on: false;
+    in-out property <bool> acm-on: false;
+    in-out property <bool> mic-on: true;
+    in-out property <bool> touchpad-locked: false;
+    in-out property <bool> fn-locked: false;
+    in-out property <bool> win-key-locked: false;
+    in-out property <int> white-kb-idx: 0;
+    in-out property <bool> gpu-oc-enabled: false;
+    in-out property <bool> keep-dgpu-awake: false;
+
+    // GodMode / Fan Curve Modal
+    in-out property <bool> show-god-mode-modal: false;
+    in-out property <float> gm-cpu-long-w: 45;
+    in-out property <float> gm-cpu-short-w: 65;
+    in-out property <float> gm-cpu-temp-c: 95;
+    in-out property <float> gm-gpu-boost-w: 15;
+    in-out property <bool> fan-full-speed: false;
+    in-out property <[int]> fan-curve-points: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    in-out property <[int]> fan-curve-temps: [40, 45, 50, 55, 60, 65, 70, 75, 80, 85];
+    in-out property <string> fan-curve-tooltip: "Click any chart column or use +/- to edit points";
+
+    // GPU OC & AMD OC Modals
+    in-out property <bool> show-gpu-oc-modal: false;
+    in-out property <float> oc-core-mhz: 0;
+    in-out property <float> oc-mem-mhz: 0;
+    in-out property <float> oc-voltage-cap-mv: 0;
+    in-out property <float> oc-voltage-lock-mv: 0;
+
+    in-out property <bool> show-amd-oc-modal: false;
+    in-out property <bool> amd-oc-enabled: false;
+    in-out property <bool> amd-oc-on-battery: false;
+    in-out property <float> amd-fmax-mhz: 0;
+    in-out property <float> amd-all-core-co: 0;
+
+    // Keyboard State
+    in-out property <bool> kb-four-zone-supported: false;
+    in-out property <bool> kb-spectrum-supported: false;
+    in-out property <color> kb-zone1: #00D2D3;
+    in-out property <color> kb-zone2: #6C5CE7;
+    in-out property <color> kb-zone3: #FD79A8;
+    in-out property <color> kb-zone4: #00B894;
+    in-out property <int> kb-active-zone: 0;
+    in-out property <int> kb-zone-r: 0;
+    in-out property <int> kb-zone-g: 210;
+    in-out property <int> kb-zone-b: 211;
+    in-out property <int> kb-preset-idx: 1;
+    in-out property <int> kb-effect-idx: 0;
+    in-out property <int> kb-speed-idx: 1;
+    in-out property <int> kb-brightness-idx: 1;
+    in-out property <string> kb-status: "";
+
+    // Battery Page State
+    in-out property <int> battery-percent: 0;
+    in-out property <string> battery-status-text: "Reading...";
+    in-out property <string> battery-discharge-text: "0.0 W";
+    in-out property <string> battery-min-max-text: "- / - W";
+    in-out property <string> battery-temp-text: "-";
+    in-out property <string> battery-capacity-text: "- / - / - Wh";
+    in-out property <string> battery-health-text: "-";
+    in-out property <string> battery-cycles-text: "-";
+    in-out property <string> battery-dates-text: "-";
+
+    // Automation Page State
+    in-out property <bool> automation-enabled: true;
+    in-out property <[PipelineRow]> pipelines: [];
+    in-out property <string> new-qa-name: "Boost Mode";
+    in-out property <string> new-qa-script: "llt.set_feature(\"power-mode\", \"performance\")\nllt.notify(\"LLT\", \"Performance Mode Active\")";
+
+    // Macro Page State
+    in-out property <bool> macro-enabled: false;
+    in-out property <bool> macro-recording: false;
+    in-out property <int> selected-macro-key: 1;
+    in-out property <string> macro-sequence-summary: "Select a Numpad key (0-9) and click Record. Press Escape to stop recording.";
+
+    // Packages Page State
+    in-out property <string> packages-machine-type: "";
+
+    // Pluto Console & Plugins Page State
+    in-out property <string> pluto-script-source: "-- PlutoLang 0.13.3 Live Console\nlocal mode = llt.get_feature(\"power-mode\")\nprint($\"Current Power Mode: {mode}\")\nreturn llt.version()";
+    in-out property <string> pluto-script-output: "Ready. Click Run Script to execute in sandboxed Pluto VM.";
+    in-out property <string> pluto-script-status: "Idle";
+    in-out property <bool> pluto-script-ok: true;
+    in-out property <[PluginRow]> plugins: [];
+
+    // Settings Page State
+    in-out property <[string]> available-locales: ["en", "id"];
+    in-out property <int> selected-locale-idx: 0;
+    in-out property <int> theme-idx: 2; // 0=System, 1=Light, 2=Dark
+    in-out property <int> autorun-idx: 0; // 0=Disabled, 1=Enabled, 2=Delayed
+    in-out property <bool> minimize-to-tray: true;
+    in-out property <bool> minimize-on-close: false;
+    in-out property <bool> cli-ipc-enabled: true;
+    in-out property <bool> cli-ipc-running: false;
+    in-out property <bool> osd-enabled: false;
+    in-out property <int> osd-style-idx: 0;
+    in-out property <bool> osd-locked: false;
+    in-out property <bool> fps-monitoring-enabled: false;
+
+    // Callbacks bridged to Rust AppState
+    callback refresh-telemetry();
+    callback cycle-theme();
+    callback theme-changed(int);
+    callback feature-changed(string, string);
+    callback dpi-scale-changed(string);
+    callback acm-changed(bool);
+    callback turn-off-monitors();
+    callback kill-gpu-apps();
+    callback restart-gpu();
+    callback toggle-keep-dgpu-awake(bool);
+    callback fan-point-changed(int, int);
+    callback fan-curve-reset();
+    callback fan-curve-save();
+    callback apply-gpu-oc();
+    callback apply-amd-oc();
+    callback kb-select-zone(int);
+    callback kb-zone-rgb-changed(int, int, int, int);
+    callback kb-sync-zones();
+    callback kb-apply-4zone(int, int, int, int);
+    callback kb-apply-spectrum(int, int);
+    callback kb-spectrum-brightness-changed(int);
+    callback kb-apply-lamp-array(int, int, int, bool);
+    callback automation-toggled(bool);
+    callback run-quick-action(string);
+    callback add-pluto-quick-action(string, string);
+    callback delete-pipeline(string);
+    callback macro-toggled(bool);
+    callback macro-select-key(int);
+    callback macro-record-toggled(int, bool);
+    callback macro-play(int);
+    callback macro-clear(int);
+    callback open-lenovo-downloads(string);
+    callback run-pluto-script(string);
+    callback reload-plugins();
+    callback open-plugins-folder();
+    callback language-changed(int);
+    callback autorun-changed(int);
+    callback cli-ipc-toggled(bool);
+    callback osd-toggled(bool, int, bool);
+    callback fps-monitoring-toggled(bool);
+    callback save-general-settings();
+    callback open-app-folder(string);
+    callback open-log-file();
+    callback open-url(string);
+
+    property <bool> wide-layout: root.width >= 900px;
+
+    // Keyboard shortcut handler (Escape closes active modal)
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(ev) => {
+            if (ev.text == Key.Escape) {
+                if (root.show-god-mode-modal) { root.show-god-mode-modal = false; return accept; }
+                if (root.show-gpu-oc-modal) { root.show-gpu-oc-modal = false; return accept; }
+                if (root.show-amd-oc-modal) { root.show-amd-oc-modal = false; return accept; }
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            spacing: 0px;
+
+            // =====================================================================
+            // MATERIAL 3 NAVIGATION RAIL (224px)
+            // =====================================================================
+            Rectangle {
+                width: 224px;
+                background: Theme.surface-container-low;
+
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 4px;
+
+                    // Brand Identity Header
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-top: 4px;
+                        padding-bottom: 14px;
+                        spacing: 10px;
+                        alignment: start;
+
+                        Image {
+                            source: @image-url("assets/icon.png");
+                            width: 34px;
+                            height: 34px;
+                            image-fit: contain;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            Text { text: "Legion Toolkit"; font-size: 14.5px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "LOQ Rust + Pluto"; font-size: 10.5px; font-weight: 600; color: Theme.primary; }
+                        }
+                    }
+
+                    M3NavItem { label: I18n.nav-dashboard; icon: "dashboard"; active: root.active-page == 0; clicked => { root.active-page = 0; } }
+                    M3NavItem { label: I18n.nav-keyboard; icon: "keyboard"; active: root.active-page == 1; clicked => { root.active-page = 1; } }
+                    M3NavItem { label: I18n.nav-battery; icon: "battery"; active: root.active-page == 2; clicked => { root.active-page = 2; } }
+                    M3NavItem { label: I18n.nav-automation; icon: "automation"; active: root.active-page == 3; clicked => { root.active-page = 3; } }
+                    M3NavItem { label: I18n.nav-macro; icon: "macro"; active: root.active-page == 4; clicked => { root.active-page = 4; } }
+                    M3NavItem { label: I18n.nav-packages; icon: "packages"; active: root.active-page == 5; clicked => { root.active-page = 5; } }
+                    M3NavItem { label: I18n.nav-pluto; icon: "pluto"; active: root.active-page == 6; clicked => { root.active-page = 6; } }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    M3Divider {}
+                    Rectangle { height: 4px; }
+
+                    M3NavItem { label: I18n.nav-settings; icon: "settings"; active: root.active-page == 7; clicked => { root.active-page = 7; } }
+                    M3NavItem { label: I18n.nav-donate; icon: "donate"; active: root.active-page == 8; clicked => { root.active-page = 8; } }
+                    M3NavItem { label: I18n.nav-about; icon: "about"; active: root.active-page == 9; clicked => { root.active-page = 9; } }
+                }
+            }
+
+            // Single 1px vertical seam separating rail and workspace
+            Rectangle { width: 1px; background: Theme.outline-variant; }
+
+            // =====================================================================
+            // MAIN WORKSPACE SHELL
+            // =====================================================================
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 0px;
+
+                // Compact Top Bar
+                Rectangle {
+                    height: 52px;
+                    background: Theme.surface;
+
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 20px;
+                        alignment: space-between;
+                        spacing: 12px;
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Text {
+                                text: root.device-model;
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                            M3Chip {
+                                label: root.device-series + " | BIOS " + root.device-bios;
+                                tone: "neutral";
+                                y: (parent.height - self.height) / 2;
+                            }
+                            if root.show-log-badge : M3Button {
+                                label: "Log Active";
+                                variant: "outlined";
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.open-log-file(); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: end;
+                            M3IconButton {
+                                icon: "refresh";
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.refresh-telemetry(); }
+                            }
+                            M3IconButton {
+                                icon: "theme";
+                                active: !Theme.is-dark;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.cycle-theme(); }
+                            }
+                        }
+                    }
+                }
+
+                M3Divider {}
+
+                // Dismissible Tonal Status Toast
+                if root.status-banner != "" : Rectangle {
+                    height: 40px;
+                    background: root.status-is-error ? Theme.danger-container : Theme.primary-container;
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 16px;
+                        alignment: space-between;
+                        Text {
+                            text: root.status-banner;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: root.status-is-error ? Theme.on-danger-container : Theme.on-primary-container;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        M3IconButton {
+                            icon: "close";
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.status-banner = ""; }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 0: DASHBOARD
+                // =================================================================
+                if root.active-page == 0 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 18px;
+
+                        PageHeader {
+                            title: I18n.nav-dashboard;
+                            subtitle: root.pawnio-status-text + "   |   " + root.fps-summary-text;
+                        }
+
+                        // Expressive Hero Telemetry Cards (Responsive 2-col -> 1-col)
+                        if root.wide-layout : HorizontalLayout {
+                            spacing: 14px;
+                            HeroTelemetryCard {
+                                horizontal-stretch: 1;
+                                label: "PROCESSOR";
+                                hardware-name: root.cpu-name;
+                                icon: "cpu";
+                                primary-value: root.cpu-temp-text;
+                                badge-text: round(root.cpu-util-pct) + "% Load";
+                                badge-tone: root.cpu-temp-progress >= 0.85 ? "danger" : root.cpu-temp-progress >= 0.72 ? "warning" : "primary";
+                                progress: root.cpu-temp-progress;
+                                progress-color: root.cpu-temp-progress >= 0.85 ? Theme.danger : root.cpu-temp-progress >= 0.72 ? Theme.warning : Theme.primary;
+                                stat1-label: "Clock"; stat1-value: root.cpu-clock-text;
+                                stat2-label: "CPU Fan"; stat2-value: root.cpu-fan-text;
+                                stat3-label: "Motherboard"; stat3-value: root.mobo-temp-text;
+                            }
+                            HeroTelemetryCard {
+                                horizontal-stretch: 1;
+                                label: "GRAPHICS";
+                                hardware-name: root.gpu-name;
+                                icon: "gpu";
+                                primary-value: root.gpu-temp-text;
+                                badge-text: root.gpu-state-text;
+                                badge-tone: root.gpu-state-code == 2 || root.gpu-state-code == 3 ? "success" : root.gpu-state-code == 1 ? "neutral" : "warning";
+                                progress: root.gpu-temp-progress;
+                                progress-color: root.gpu-temp-progress >= 0.85 ? Theme.danger : root.gpu-temp-progress >= 0.72 ? Theme.warning : Theme.tertiary;
+                                stat1-label: "Core / Load"; stat1-value: root.gpu-clock-text + " (" + round(root.gpu-util-pct) + "%)";
+                                stat2-label: "GPU Fan"; stat2-value: root.gpu-fan-text;
+                                stat3-label: "VRAM"; stat3-value: root.gpu-vram-text;
+                            }
+                        }
+                        if !root.wide-layout : VerticalLayout {
+                            spacing: 12px;
+                            HeroTelemetryCard {
+                                label: "PROCESSOR";
+                                hardware-name: root.cpu-name;
+                                icon: "cpu";
+                                primary-value: root.cpu-temp-text;
+                                badge-text: round(root.cpu-util-pct) + "% Load";
+                                badge-tone: root.cpu-temp-progress >= 0.85 ? "danger" : "primary";
+                                progress: root.cpu-temp-progress;
+                                stat1-label: "Clock"; stat1-value: root.cpu-clock-text;
+                                stat2-label: "CPU Fan"; stat2-value: root.cpu-fan-text;
+                                stat3-label: "Motherboard"; stat3-value: root.mobo-temp-text;
+                            }
+                            HeroTelemetryCard {
+                                label: "GRAPHICS";
+                                hardware-name: root.gpu-name;
+                                icon: "gpu";
+                                primary-value: root.gpu-temp-text;
+                                badge-text: root.gpu-state-text;
+                                badge-tone: root.gpu-state-code == 2 || root.gpu-state-code == 3 ? "success" : "neutral";
+                                progress: root.gpu-temp-progress;
+                                progress-color: Theme.tertiary;
+                                stat1-label: "Core / Load"; stat1-value: root.gpu-clock-text + " (" + round(root.gpu-util-pct) + "%)";
+                                stat2-label: "GPU Fan"; stat2-value: root.gpu-fan-text;
+                                stat3-label: "VRAM"; stat3-value: root.gpu-vram-text;
+                            }
+                        }
+
+                        // Compact Memory & Storage Tonal Strip
+                        Rectangle {
+                            background: Theme.surface-container;
+                            border-radius: Theme.radius-lg;
+                            border-width: 1px;
+                            border-color: Theme.outline-variant;
+
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 18px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text { text: "Memory (RAM)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: root.ram-summary-text; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; }
+                                    }
+                                    MetricBar { progress: root.ram-util-pct / 100.0; bar-color: Theme.primary; }
+                                }
+                                Rectangle { width: 1px; background: Theme.outline-variant; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text { text: "NVMe SSD 1"; font-size: 11px; color: Theme.text-muted; }
+                                    Text { text: root.disk1-temp-text; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text { text: "NVMe SSD 2"; font-size: 11px; color: Theme.text-muted; }
+                                    Text { text: root.disk2-temp-text; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
+                                }
+                            }
+                        }
+
+                        // Grouped Control Sections (Power & Graphics)
+                        if root.wide-layout : HorizontalLayout {
+                            spacing: 14px;
+                            GroupedSection {
+                                horizontal-stretch: 1;
+                                title: I18n.section-power;
+                                icon: "automation";
+
+                                SettingRow {
+                                    title: I18n.power-mode;
+                                    ComboBox {
+                                        width: 140px;
+                                        model: ["Quiet", "Balance", "Performance", "Extreme", "Custom"];
+                                        current-index <=> root.power-mode-idx;
+                                        selected(val) => {
+                                            root.feature-changed("power-mode", val == "Custom" ? "godmode" : val);
+                                        }
+                                    }
+                                    M3IconButton {
+                                        icon: "tune";
+                                        active: root.show-god-mode-modal;
+                                        clicked => { root.show-god-mode-modal = true; }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.battery-mode;
+                                    ComboBox {
+                                        width: 156px;
+                                        model: ["Conservation", "Normal", "Rapid Charge"];
+                                        current-index <=> root.battery-mode-idx;
+                                        selected(val) => {
+                                            root.feature-changed("battery", val == "Rapid Charge" ? "rapidcharge" : val);
+                                        }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "Always-On USB";
+                                    ComboBox {
+                                        width: 156px;
+                                        model: ["Off", "On When Sleeping", "On Always"];
+                                        current-index <=> root.always-on-usb-idx;
+                                        selected(val) => {
+                                            root.feature-changed("always-on-usb",
+                                                val == "On When Sleeping" ? "onwhensleeping" :
+                                                val == "On Always" ? "onalways" : "off");
+                                        }
+                                    }
+                                }
+                            }
+
+                            GroupedSection {
+                                horizontal-stretch: 1;
+                                title: I18n.section-graphics;
+                                icon: "gpu";
+
+                                SettingRow {
+                                    title: I18n.hybrid-mode;
+                                    ComboBox {
+                                        width: 156px;
+                                        model: ["Hybrid", "iGPU Only", "Hybrid Auto", "dGPU Only"];
+                                        current-index <=> root.hybrid-mode-idx;
+                                        selected(val) => {
+                                            root.feature-changed("hybrid-mode",
+                                                val == "Hybrid" ? "on" :
+                                                val == "iGPU Only" ? "onigpuonly" :
+                                                val == "Hybrid Auto" ? "onauto" : "off");
+                                        }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.discrete-gpu;
+                                    subtitle: root.gpu-state-text;
+                                    M3Button { label: "Kill Apps"; variant: "tonal"; clicked => { root.kill-gpu-apps(); } }
+                                    M3Button { label: "Restart"; variant: "outlined"; clicked => { root.restart-gpu(); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.overclock-gpu;
+                                    subtitle: "NVIDIA VF Curve & AMD Ryzen SMU Config";
+                                    M3Button { label: "NVIDIA OC"; variant: "tonal"; clicked => { root.show-gpu-oc-modal = true; } }
+                                    M3IconButton { icon: "tune"; clicked => { root.show-amd-oc-modal = true; } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "Keep dGPU Awake (LOQ AC Guard)";
+                                    Switch { checked <=> root.keep-dgpu-awake; toggled => { root.toggle-keep-dgpu-awake(self.checked); } }
+                                }
+                            }
+                        }
+
+                        if !root.wide-layout : VerticalLayout {
+                            spacing: 12px;
+                            GroupedSection {
+                                title: I18n.section-power;
+                                icon: "automation";
+                                SettingRow {
+                                    title: I18n.power-mode;
+                                    ComboBox {
+                                        width: 140px;
+                                        model: ["Quiet", "Balance", "Performance", "Extreme", "Custom"];
+                                        current-index <=> root.power-mode-idx;
+                                        selected(val) => { root.feature-changed("power-mode", val == "Custom" ? "godmode" : val); }
+                                    }
+                                    M3IconButton { icon: "tune"; clicked => { root.show-god-mode-modal = true; } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.battery-mode;
+                                    ComboBox {
+                                        width: 156px;
+                                        model: ["Conservation", "Normal", "Rapid Charge"];
+                                        current-index <=> root.battery-mode-idx;
+                                        selected(val) => { root.feature-changed("battery", val == "Rapid Charge" ? "rapidcharge" : val); }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "Always-On USB";
+                                    ComboBox {
+                                        width: 156px;
+                                        model: ["Off", "On When Sleeping", "On Always"];
+                                        current-index <=> root.always-on-usb-idx;
+                                        selected(val) => {
+                                            root.feature-changed("always-on-usb",
+                                                val == "On When Sleeping" ? "onwhensleeping" :
+                                                val == "On Always" ? "onalways" : "off");
+                                        }
+                                    }
+                                }
+                            }
+                            GroupedSection {
+                                title: I18n.section-graphics;
+                                icon: "gpu";
+                                SettingRow {
+                                    title: I18n.hybrid-mode;
+                                    ComboBox {
+                                        width: 156px;
+                                        model: ["Hybrid", "iGPU Only", "Hybrid Auto", "dGPU Only"];
+                                        current-index <=> root.hybrid-mode-idx;
+                                        selected(val) => {
+                                            root.feature-changed("hybrid-mode",
+                                                val == "Hybrid" ? "on" :
+                                                val == "iGPU Only" ? "onigpuonly" :
+                                                val == "Hybrid Auto" ? "onauto" : "off");
+                                        }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.discrete-gpu;
+                                    M3Button { label: "Kill Apps"; variant: "tonal"; clicked => { root.kill-gpu-apps(); } }
+                                    M3Button { label: "Restart"; variant: "outlined"; clicked => { root.restart-gpu(); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.overclock-gpu;
+                                    M3Button { label: "NVIDIA OC"; variant: "tonal"; clicked => { root.show-gpu-oc-modal = true; } }
+                                    M3IconButton { icon: "tune"; clicked => { root.show-amd-oc-modal = true; } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "Keep dGPU Awake";
+                                    Switch { checked <=> root.keep-dgpu-awake; toggled => { root.toggle-keep-dgpu-awake(self.checked); } }
+                                }
+                            }
+                        }
+
+                        // Grouped Control Sections (Display & Input/Other)
+                        HorizontalLayout {
+                            spacing: 14px;
+                            GroupedSection {
+                                horizontal-stretch: 1;
+                                title: I18n.section-display;
+                                icon: "display";
+
+                                SettingRow {
+                                    title: I18n.resolution;
+                                    ComboBox {
+                                        width: 150px;
+                                        model: root.resolutions-model;
+                                        current-index <=> root.resolution-idx;
+                                        selected(v) => { root.feature-changed("resolution", v); }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.refresh-rate;
+                                    ComboBox {
+                                        width: 150px;
+                                        model: root.refresh-rates-model;
+                                        current-index <=> root.refresh-rate-idx;
+                                        selected(v) => { root.feature-changed("refresh-rate", v); }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "DPI Scale";
+                                    ComboBox {
+                                        width: 150px;
+                                        model: root.dpi-scales-model;
+                                        current-index <=> root.dpi-scale-idx;
+                                        selected(v) => { root.dpi-scale-changed(v); }
+                                    }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.hdr;
+                                    Switch { checked <=> root.hdr-on; toggled => { root.feature-changed("hdr", self.checked ? "on" : "off"); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.overdrive;
+                                    Switch { checked <=> root.over-drive-on; toggled => { root.feature-changed("over-drive", self.checked ? "on" : "off"); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "Auto Color Management";
+                                    Switch { checked <=> root.acm-on; toggled => { root.acm-changed(self.checked); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "Display Power";
+                                    M3Button { label: "Turn Off Monitors"; variant: "outlined"; clicked => { root.turn-off-monitors(); } }
+                                }
+                            }
+
+                            GroupedSection {
+                                horizontal-stretch: 1;
+                                title: I18n.section-other;
+                                icon: "tune";
+
+                                SettingRow {
+                                    title: "Microphone";
+                                    Switch { checked <=> root.mic-on; toggled => { root.feature-changed("microphone", self.checked ? "on" : "off"); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.touchpad-lock;
+                                    Switch { checked <=> root.touchpad-locked; toggled => { root.feature-changed("touchpad-lock", self.checked ? "on" : "off"); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.fn-lock;
+                                    Switch { checked <=> root.fn-locked; toggled => { root.feature-changed("fn-lock", self.checked ? "on" : "off"); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: I18n.win-key-lock;
+                                    Switch { checked <=> root.win-key-locked; toggled => { root.feature-changed("win-key", self.checked ? "on" : "off"); } }
+                                }
+                                M3Divider {}
+                                SettingRow {
+                                    title: "White Keyboard Backlight";
+                                    ComboBox {
+                                        width: 130px;
+                                        model: ["Off", "Low", "High"];
+                                        current-index <=> root.white-kb-idx;
+                                        selected(v) => { root.feature-changed("white-keyboard-backlight", v); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 1: KEYBOARD BACKLIGHT
+                // =================================================================
+                if root.active-page == 1 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-keyboard;
+                            subtitle: "Direct native HID control for 4-Zone RGB, Spectrum Per-Key, and Windows Dynamic Lighting";
+                            if root.kb-status != "" : M3Chip { label: root.kb-status; tone: "primary"; y: (parent.height - self.height) / 2; }
+                        }
+
+                        FourZoneRgbPanel {
+                            hw-supported: root.kb-four-zone-supported;
+                            zone1-color <=> root.kb-zone1;
+                            zone2-color <=> root.kb-zone2;
+                            zone3-color <=> root.kb-zone3;
+                            zone4-color <=> root.kb-zone4;
+                            active-zone <=> root.kb-active-zone;
+                            r-val <=> root.kb-zone-r;
+                            g-val <=> root.kb-zone-g;
+                            b-val <=> root.kb-zone-b;
+                            selected-preset <=> root.kb-preset-idx;
+                            selected-effect <=> root.kb-effect-idx;
+                            selected-speed <=> root.kb-speed-idx;
+                            selected-brightness <=> root.kb-brightness-idx;
+                            zone-selected(z) => { root.kb-select-zone(z); }
+                            zone-rgb-changed(z, r, g, b) => { root.kb-zone-rgb-changed(z, r, g, b); }
+                            sync-zones-requested => { root.kb-sync-zones(); }
+                            apply-requested(p, e, s, b) => { root.kb-apply-4zone(p, e, s, b); }
+                        }
+
+                        SpectrumRgbPanel {
+                            hw-supported: root.kb-spectrum-supported;
+                            apply-profile(p, b) => { root.kb-apply-spectrum(p, b); }
+                            brightness-changed(b) => { root.kb-spectrum-brightness-changed(b); }
+                        }
+
+                        LampArrayPanel {
+                            apply-lamp-array(e, b, s, sm) => { root.kb-apply-lamp-array(e, b, s, sm); }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 2: BATTERY
+                // =================================================================
+                if root.active-page == 2 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-battery;
+                            subtitle: "Live Win32 SetupAPI IOCTL battery telemetry & Lenovo EnergyDrv Smart Battery health";
+                        }
+
+                        // Expressive Battery Hero Card
+                        Rectangle {
+                            background: Theme.surface-container;
+                            border-radius: Theme.radius-xl;
+                            border-width: 1px;
+                            border-color: Theme.outline-variant;
+
+                            VerticalLayout {
+                                padding: 20px;
+                                spacing: 14px;
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        Text { text: "CHARGE LEVEL"; font-size: 11px; font-weight: 700; color: Theme.text-secondary; }
+                                        Text { text: root.battery-percent + "%"; font-size: 38px; font-weight: 700; color: Theme.text-primary; }
+                                    }
+                                    M3Chip {
+                                        label: root.battery-status-text;
+                                        tone: root.battery-percent <= 20 ? "danger" : "success";
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+                                MetricBar {
+                                    progress: root.battery-percent / 100.0;
+                                    bar-color: root.battery-percent <= 20 ? Theme.danger : Theme.success;
+                                }
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: "Current Rate"; font-size: 11px; color: Theme.text-muted; }
+                                        Text { text: root.battery-discharge-text; font-size: 15px; font-weight: 700; color: Theme.text-primary; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: "Min / Max Rate"; font-size: 11px; color: Theme.text-muted; }
+                                        Text { text: root.battery-min-max-text; font-size: 15px; font-weight: 600; color: Theme.text-primary; }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: "Temperature"; font-size: 11px; color: Theme.text-muted; }
+                                        Text { text: root.battery-temp-text; font-size: 15px; font-weight: 600; color: Theme.text-primary; }
+                                    }
+                                }
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Health & Lifecycle Diagnostics";
+                            icon: "battery";
+
+                            SettingRow {
+                                title: "Capacity (Remaining / Full / Design)";
+                                Text { text: root.battery-capacity-text; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Battery Health";
+                                M3Chip { label: root.battery-health-text; tone: "primary"; y: (parent.height - self.height) / 2; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Charge Cycles";
+                                Text { text: root.battery-cycles-text; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Manufacture / First Use Date";
+                                Text { text: root.battery-dates-text; font-size: 13.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 3: AUTOMATION & QUICK ACTIONS
+                // =================================================================
+                if root.active-page == 3 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-automation;
+                            subtitle: "Event-driven pipelines and Quick Actions (100% compatible with automation.json + Pluto steps)";
+                            Switch {
+                                text: root.automation-enabled ? "Enabled" : "Paused";
+                                checked <=> root.automation-enabled;
+                                toggled => { root.automation-toggled(self.checked); }
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Configured Pipelines (" + root.pipelines.length + ")";
+                            icon: "automation";
+
+                            if root.pipelines.length == 0 : Text {
+                                text: "No pipelines configured yet. Create a Pluto Quick Action below or import an existing automation.json.";
+                                font-size: 12.5px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            for p in root.pipelines : Rectangle {
+                                background: Theme.surface-container-high;
+                                border-radius: Theme.radius-md;
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    alignment: space-between;
+                                    spacing: 12px;
+                                    VerticalLayout {
+                                        spacing: 3px;
+                                        horizontal-stretch: 1;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: p.name; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                            M3Chip { label: p.trigger-summary; tone: p.is-quick-action ? "tertiary" : "primary"; }
+                                        }
+                                        Text { text: p.steps-summary; font-size: 11.5px; color: Theme.text-secondary; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        if p.is-quick-action : M3Button {
+                                            label: "Run";
+                                            icon: "play";
+                                            variant: "filled";
+                                            y: (parent.height - self.height) / 2;
+                                            clicked => { root.run-quick-action(p.id); }
+                                        }
+                                        M3Button {
+                                            label: "Delete";
+                                            variant: "danger";
+                                            y: (parent.height - self.height) / 2;
+                                            clicked => { root.delete-pipeline(p.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Create Pluto Quick Action";
+                            icon: "pluto";
+                            LineEdit { text <=> root.new-qa-name; placeholder-text: "Quick Action Name"; }
+                            TextEdit { text <=> root.new-qa-script; height: 96px; }
+                            HorizontalLayout {
+                                alignment: end;
+                                M3Button {
+                                    label: "Save Quick Action";
+                                    variant: "filled";
+                                    clicked => { root.add-pluto-quick-action(root.new-qa-name, root.new-qa-script); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 4: MACRO RECORDER & PLAYER (STANDARD NUMPAD LAYOUT)
+                // =================================================================
+                if root.active-page == 4 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-macro;
+                            subtitle: "Live Win32 WH_KEYBOARD_LL / WH_MOUSE_LL macro engine bound to Numpad 0-9";
+                            Switch {
+                                text: root.macro-enabled ? "Hooks Active" : "Disabled";
+                                checked <=> root.macro-enabled;
+                                toggled => { root.macro-toggled(self.checked); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 16px;
+
+                            // Physical Standard Numpad Layout (7-8-9 / 4-5-6 / 1-2-3 / 0)
+                            GroupedSection {
+                                width: 280px;
+                                title: "Numpad Trigger Keys";
+                                icon: "macro";
+
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        for k in [7, 8, 9] : M3Button {
+                                            horizontal-stretch: 1;
+                                            label: "Num " + k;
+                                            variant: root.selected-macro-key == k ? "filled" : "tonal";
+                                            clicked => { root.selected-macro-key = k; root.macro-select-key(k); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        for k in [4, 5, 6] : M3Button {
+                                            horizontal-stretch: 1;
+                                            label: "Num " + k;
+                                            variant: root.selected-macro-key == k ? "filled" : "tonal";
+                                            clicked => { root.selected-macro-key = k; root.macro-select-key(k); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        for k in [1, 2, 3] : M3Button {
+                                            horizontal-stretch: 1;
+                                            label: "Num " + k;
+                                            variant: root.selected-macro-key == k ? "filled" : "tonal";
+                                            clicked => { root.selected-macro-key = k; root.macro-select-key(k); }
+                                        }
+                                    }
+                                    M3Button {
+                                        label: "Num 0";
+                                        variant: root.selected-macro-key == 0 ? "filled" : "tonal";
+                                        clicked => { root.selected-macro-key = 0; root.macro-select-key(0); }
+                                    }
+                                }
+                            }
+
+                            GroupedSection {
+                                horizontal-stretch: 1;
+                                title: "Numpad " + root.selected-macro-key + " Sequence";
+                                icon: "play";
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    M3Button {
+                                        label: root.macro-recording ? "Stop Recording (Esc)" : "Start Recording";
+                                        variant: root.macro-recording ? "danger" : "filled";
+                                        clicked => {
+                                            root.macro-recording = !root.macro-recording;
+                                            root.macro-record-toggled(root.selected-macro-key, root.macro-recording);
+                                        }
+                                    }
+                                    M3Button {
+                                        label: "Test Playback";
+                                        icon: "play";
+                                        variant: "tonal";
+                                        enabled: !root.macro-recording;
+                                        clicked => { root.macro-play(root.selected-macro-key); }
+                                    }
+                                    M3Button {
+                                        label: "Clear";
+                                        variant: "outlined";
+                                        enabled: !root.macro-recording;
+                                        clicked => { root.macro-clear(root.selected-macro-key); }
+                                    }
+                                }
+
+                                Rectangle {
+                                    min-height: 110px;
+                                    border-radius: Theme.radius-md;
+                                    background: Theme.surface-container-low;
+                                    border-width: 1px;
+                                    border-color: root.macro-recording ? Theme.danger : Theme.outline-variant;
+
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 6px;
+                                        if root.macro-recording : M3Chip { label: "RECORDING LIVE — PRESS ESCAPE TO FINISH"; tone: "danger"; }
+                                        Text {
+                                            text: root.macro-sequence-summary;
+                                            font-size: 12.5px;
+                                            color: Theme.text-primary;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 5: PACKAGES / LENOVO DRIVERS
+                // =================================================================
+                if root.active-page == 5 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-packages;
+                            subtitle: "Direct access to official Lenovo BIOS, Firmware, and Driver downloads for your exact Machine Type";
+                        }
+
+                        GroupedSection {
+                            title: "Lenovo Support Drivers & BIOS";
+                            icon: "packages";
+
+                            SettingRow {
+                                title: "Detected Machine Type (MTM)";
+                                subtitle: "Pre-filled automatically from SMBIOS/WMI";
+                                LineEdit {
+                                    width: 160px;
+                                    text <=> root.packages-machine-type;
+                                    placeholder-text: "e.g. 83JE";
+                                }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Official Lenovo Drivers Portal";
+                                subtitle: "Opens Lenovo PC Support downloads directly in your browser (offline Rust build omits bundled HTTP catalog scraper).";
+                                M3Button {
+                                    label: "Open Lenovo Downloads";
+                                    icon: "open-external";
+                                    variant: "filled";
+                                    clicked => { root.open-lenovo-downloads(root.packages-machine-type); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 6: PLUTO SCRIPT CONSOLE & PLUGINS
+                // =================================================================
+                if root.active-page == 6 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-pluto;
+                            subtitle: "Embedded PlutoLang 0.13.3 sandboxed VM (os/io blocked, 1M op / 5s limit) + live .pluto plugin host";
+                            M3Chip {
+                                label: root.pluto-script-status;
+                                tone: root.pluto-script-ok ? "success" : "danger";
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Interactive Pluto Console";
+                            icon: "pluto";
+                            TextEdit { text <=> root.pluto-script-source; height: 150px; }
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text {
+                                    text: "Host API: llt.version(), llt.get_feature(name), llt.set_feature(name, val), llt.run_action(name), llt.notify(title, body)";
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                M3Button {
+                                    label: "Run Script";
+                                    icon: "play";
+                                    variant: "filled";
+                                    clicked => { root.run-pluto-script(root.pluto-script-source); }
+                                }
+                            }
+                            Rectangle {
+                                min-height: 76px;
+                                border-radius: Theme.radius-md;
+                                background: Theme.surface-container-low;
+                                border-width: 1px;
+                                border-color: Theme.outline-variant;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: root.pluto-script-output;
+                                        font-size: 12px;
+                                        color: root.pluto-script-ok ? Theme.text-primary : Theme.danger;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Installed .pluto Plugins (" + root.plugins.length + ")";
+                            icon: "folder";
+                            HorizontalLayout {
+                                spacing: 8px;
+                                M3Button { label: "Reload Plugins"; icon: "refresh"; variant: "tonal"; clicked => { root.reload-plugins(); } }
+                                M3Button { label: "Open Plugins Folder"; icon: "folder"; variant: "outlined"; clicked => { root.open-plugins-folder(); } }
+                            }
+
+                            if root.plugins.length == 0 : Text {
+                                text: "No plugins found in %LOCALAPPDATA%\\LenovoLegionToolkit\\plugins\\. Drop a folder with plugin.json + main.pluto and click Reload.";
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            for pl in root.plugins : Rectangle {
+                                background: Theme.surface-container-high;
+                                border-radius: Theme.radius-md;
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    alignment: space-between;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        Text { text: pl.name + " v" + pl.version + "  (" + pl.author + ")"; font-size: 13px; font-weight: 700; color: Theme.text-primary; }
+                                        Text { text: pl.description; font-size: 11.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                                        Text { text: "Permissions: " + (pl.permissions == "" ? "None" : pl.permissions); font-size: 11px; color: Theme.text-muted; }
+                                    }
+                                    M3Chip {
+                                        label: pl.status;
+                                        tone: pl.status == "Active" ? "success" : "danger";
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 7: SETTINGS
+                // =================================================================
+                if root.active-page == 7 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+
+                        PageHeader {
+                            title: I18n.nav-settings;
+                            subtitle: "Appearance, 29-locale i18n, Windows startup task, CLI IPC server, and live OSD overlay";
+                        }
+
+                        GroupedSection {
+                            title: "Appearance & Localization";
+                            icon: "theme";
+
+                            SettingRow {
+                                title: "Theme";
+                                ComboBox {
+                                    width: 150px;
+                                    model: ["System", "Light", "Dark"];
+                                    current-index <=> root.theme-idx;
+                                    selected(_) => { root.theme-changed(root.theme-idx); }
+                                }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Language (29 Locales)";
+                                ComboBox {
+                                    width: 150px;
+                                    model: root.available-locales;
+                                    current-index <=> root.selected-locale-idx;
+                                    selected(_) => { root.language-changed(root.selected-locale-idx); }
+                                }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Compact Mode";
+                                Switch { checked <=> root.compact-mode; toggled => { root.save-general-settings(); } }
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Startup & Window Behavior";
+                            icon: "settings";
+
+                            SettingRow {
+                                title: "Autorun at Windows Logon";
+                                subtitle: "Managed via Windows Task Scheduler (highest privileges)";
+                                ComboBox {
+                                    width: 170px;
+                                    model: ["Disabled", "Enabled", "Enabled (Delayed 30s)"];
+                                    current-index <=> root.autorun-idx;
+                                    selected(_) => { root.autorun-changed(root.autorun-idx); }
+                                }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Minimize to System Tray";
+                                Switch { checked <=> root.minimize-to-tray; toggled => { root.save-general-settings(); } }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Minimize on Close (Keep Running in Tray)";
+                                subtitle: "Enables Windows Efficiency Mode while hidden";
+                                Switch { checked <=> root.minimize-on-close; toggled => { root.save-general-settings(); } }
+                            }
+                        }
+
+                        GroupedSection {
+                            title: "Integrations, OSD & Telemetry";
+                            icon: "display";
+
+                            SettingRow {
+                                title: "CLI Named Pipe IPC Server (llt.exe)";
+                                subtitle: root.cli-ipc-running ? "Active on \\\\.\\pipe\\LenovoLegionToolkit-IPC-0" : "Stopped";
+                                M3Chip { label: root.cli-ipc-running ? "Listening" : "Off"; tone: root.cli-ipc-running ? "success" : "neutral"; y: (parent.height - self.height) / 2; }
+                                Switch { checked <=> root.cli-ipc-enabled; toggled => { root.cli-ipc-toggled(self.checked); } }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "On-Screen Display (OSD) Overlay";
+                                subtitle: "Frameless topmost telemetry overlay (drag when unlocked)";
+                                ComboBox {
+                                    width: 104px;
+                                    model: ["Panel", "Bar"];
+                                    current-index <=> root.osd-style-idx;
+                                    selected(_) => { root.osd-toggled(root.osd-enabled, root.osd-style-idx, root.osd-locked); }
+                                }
+                                Switch { text: "Lock"; checked <=> root.osd-locked; toggled => { root.osd-toggled(root.osd-enabled, root.osd-style-idx, self.checked); } }
+                                Switch { checked <=> root.osd-enabled; toggled => { root.osd-toggled(self.checked, root.osd-style-idx, root.osd-locked); } }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "ETW Frame Rate (FPS) Monitor";
+                                subtitle: "Direct Win32 Microsoft-Windows-DxgKrnl ETW consumer (requires Administrator)";
+                                Switch { checked <=> root.fps-monitoring-enabled; toggled => { root.fps-monitoring-toggled(self.checked); } }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Application Data & Logs";
+                                M3Button { label: "AppData Folder"; icon: "folder"; variant: "outlined"; clicked => { root.open-app-folder("data"); } }
+                                M3Button { label: "Logs Folder"; icon: "folder"; variant: "outlined"; clicked => { root.open-app-folder("logs"); } }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 8: DONATE
+                // =================================================================
+                if root.active-page == 8 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+                        PageHeader {
+                            title: I18n.nav-donate;
+                            subtitle: "Lenovo Legion Toolkit (LOQ Edition) is free, open-source software under GNU GPL v3.";
+                        }
+                        GroupedSection {
+                            title: "Support Open-Source Development";
+                            icon: "donate";
+                            Text {
+                                text: "Built by the community for Lenovo Legion & LOQ laptops with zero background telemetry and zero .NET runtime overhead.";
+                                font-size: 13px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                M3Button {
+                                    label: "GitHub Repository";
+                                    icon: "open-external";
+                                    variant: "filled";
+                                    clicked => { root.open-url("https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit"); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =================================================================
+                // PAGE 9: ABOUT
+                // =================================================================
+                if root.active-page == 9 : ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        spacing: 16px;
+                        PageHeader {
+                            title: I18n.nav-about;
+                            subtitle: "Lenovo Legion Toolkit (LOQ Pure Rust + Pluto Edition)";
+                        }
+                        GroupedSection {
+                            title: "Build & Hardware Information";
+                            icon: "about";
+
+                            SettingRow {
+                                title: "Application Version";
+                                M3Chip { label: "v" + root.app-version + "-loq-rust"; tone: "primary"; y: (parent.height - self.height) / 2; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Detected Device";
+                                Text { text: root.device-model; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Series & BIOS";
+                                Text { text: root.device-series + "  /  " + root.device-bios; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Serial Number";
+                                Text { text: root.device-serial; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "Runtime Stack";
+                                Text { text: "Pure Rust 2024 + Slint 1.19 + Embedded PlutoLang 0.13.3 (Zero .NET)"; font-size: 12.5px; color: Theme.text-secondary; vertical-alignment: center; }
+                            }
+                            M3Divider {}
+                            SettingRow {
+                                title: "License";
+                                Text { text: "GNU General Public License v3.0"; font-size: 12.5px; color: Theme.text-secondary; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // MODAL 1: GODMODE & CUSTOM 10-POINT FAN CURVE
+    // =========================================================================
+    if root.show-god-mode-modal : Rectangle {
+        width: 100%; height: 100%;
+        background: Theme.scrim;
+
+        TouchArea { clicked => { root.show-god-mode-modal = false; } }
+
+        Rectangle {
+            width: min(740px, root.width - 64px);
+            height: min(600px, root.height - 64px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface-container-high;
+            border-radius: Theme.radius-xl;
+            border-width: 1px;
+            border-color: Theme.outline;
+
+            TouchArea {} // Swallow clicks inside modal card
+
+            ScrollView {
+                width: 100%; height: 100%;
+                content-width: self.visible-width;
+
+                VerticalLayout {
+                    width: parent.visible-width;
+                    padding: 22px;
+                    spacing: 14px;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Custom Mode (GodMode) & Fan Curve"; font-size: 18px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "Power limits & 10-point EC fan table saved to godmode.json and applied via WMI"; font-size: 11.5px; color: Theme.text-secondary; }
+                        }
+                        M3IconButton { icon: "close"; clicked => { root.show-god-mode-modal = false; } }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 4px;
+                            Text { text: "CPU Long Term PL1: " + round(root.gm-cpu-long-w) + " W"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                            Slider { minimum: 15; maximum: 140; value <=> root.gm-cpu-long-w; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 4px;
+                            Text { text: "CPU Short Term PL2: " + round(root.gm-cpu-short-w) + " W"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                            Slider { minimum: 20; maximum: 175; value <=> root.gm-cpu-short-w; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 16px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 4px;
+                            Text { text: "CPU Temp Limit: " + round(root.gm-cpu-temp-c) + " C"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                            Slider { minimum: 70; maximum: 100; value <=> root.gm-cpu-temp-c; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 4px;
+                            Text { text: "GPU Dynamic Boost: " + round(root.gm-gpu-boost-w) + " W"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                            Slider { minimum: 0; maximum: 25; value <=> root.gm-gpu-boost-w; }
+                        }
+                    }
+
+                    FanCurveEditor {
+                        points <=> root.fan-curve-points;
+                        temps <=> root.fan-curve-temps;
+                        tooltip <=> root.fan-curve-tooltip;
+                        point-changed(idx, val) => { root.fan-point-changed(idx, val); }
+                        reset-requested => { root.fan-curve-reset(); }
+                    }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Switch { text: "Max Fan Full Speed"; checked <=> root.fan-full-speed; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            M3Button { label: "Cancel"; variant: "outlined"; clicked => { root.show-god-mode-modal = false; } }
+                            M3Button {
+                                label: "Save & Apply";
+                                variant: "filled";
+                                clicked => { root.fan-curve-save(); root.show-god-mode-modal = false; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // MODAL 2: NVIDIA GPU OVERCLOCK & VF CURVE
+    // =========================================================================
+    if root.show-gpu-oc-modal : Rectangle {
+        width: 100%; height: 100%;
+        background: Theme.scrim;
+        TouchArea { clicked => { root.show-gpu-oc-modal = false; } }
+
+        Rectangle {
+            width: 490px;
+            height: 410px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface-container-high;
+            border-radius: Theme.radius-xl;
+            border-width: 1px;
+            border-color: Theme.outline;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: "NVIDIA GPU Overclock & VF Curve"; font-size: 17px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                    M3IconButton { icon: "close"; clicked => { root.show-gpu-oc-modal = false; } }
+                }
+
+                Switch { text: "Enable GPU Overclock"; checked <=> root.gpu-oc-enabled; }
+                M3Divider {}
+
+                Text { text: "Core Clock Offset: " + round(root.oc-core-mhz) + " MHz"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                Slider { minimum: -300; maximum: 300; value <=> root.oc-core-mhz; }
+
+                Text { text: "Memory Clock Offset: " + round(root.oc-mem-mhz) + " MHz"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                Slider { minimum: -500; maximum: 1000; value <=> root.oc-mem-mhz; }
+
+                Text { text: "Voltage Cap: " + round(root.oc-voltage-cap-mv) + " mV (0 = stock)"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                Slider { minimum: 0; maximum: 1100; value <=> root.oc-voltage-cap-mv; }
+
+                Text { text: "Voltage Lock: " + round(root.oc-voltage-lock-mv) + " mV (0 = off)"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                Slider { minimum: 0; maximum: 1100; value <=> root.oc-voltage-lock-mv; }
+
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    M3Button { label: "Cancel"; variant: "outlined"; clicked => { root.show-gpu-oc-modal = false; } }
+                    M3Button {
+                        label: "Save & Apply";
+                        variant: "filled";
+                        clicked => { root.apply-gpu-oc(); root.show-gpu-oc-modal = false; }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // MODAL 3: AMD RYZEN SMU CONFIG
+    // =========================================================================
+    if root.show-amd-oc-modal : Rectangle {
+        width: 100%; height: 100%;
+        background: Theme.scrim;
+        TouchArea { clicked => { root.show-amd-oc-modal = false; } }
+
+        Rectangle {
+            width: 470px;
+            height: 360px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface-container-high;
+            border-radius: Theme.radius-xl;
+            border-width: 1px;
+            border-color: Theme.outline;
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 22px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: "AMD Ryzen Overclock Config"; font-size: 17px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                    M3IconButton { icon: "close"; clicked => { root.show-amd-oc-modal = false; } }
+                }
+
+                Text {
+                    text: "Persists settings to amd_oc.json with crash-loop guard. Direct SMU mailbox writes require PawnIO RyzenSMU kernel module.";
+                    font-size: 11.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+
+                Switch { text: "Enable AMD Ryzen OC Profile"; checked <=> root.amd-oc-enabled; }
+                Switch { text: "Allow on Battery"; checked <=> root.amd-oc-on-battery; }
+
+                Text { text: "FMax Boost Offset: +" + round(root.amd-fmax-mhz) + " MHz"; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                Slider { minimum: 0; maximum: 200; value <=> root.amd-fmax-mhz; }
+
+                Text { text: "All-Core Curve Optimizer: " + round(root.amd-all-core-co); font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                Slider { minimum: -30; maximum: 30; value <=> root.amd-all-core-co; }
+
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    M3Button { label: "Cancel"; variant: "outlined"; clicked => { root.show-amd-oc-modal = false; } }
+                    M3Button {
+                        label: "Save Config";
+                        variant: "filled";
+                        clicked => { root.apply-amd-oc(); root.show-amd-oc-modal = false; }
+                    }
+                }
+            }
+        }
+    }
+}

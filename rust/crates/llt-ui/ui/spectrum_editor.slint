@@ -1,0 +1,243 @@
+// Material 3 Expressive Keyboard Lighting Panels (4-Zone RGB, Spectrum Per-Key, WinRT LampArray)
+import { ComboBox, Slider, Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { M3Button, M3Chip, M3Divider, GroupedSection, SettingRow } from "components.slint";
+
+export component FourZoneRgbPanel inherits GroupedSection {
+    in-out property <int> selected-preset: 1;
+    in-out property <int> selected-effect: 0;
+    in-out property <int> selected-speed: 1;
+    in-out property <int> selected-brightness: 1;
+    in-out property <color> zone1-color: #00D2D3;
+    in-out property <color> zone2-color: #6C5CE7;
+    in-out property <color> zone3-color: #FD79A8;
+    in-out property <color> zone4-color: #00B894;
+    in-out property <int> active-zone: 0;
+    in-out property <int> r-val: 0;
+    in-out property <int> g-val: 210;
+    in-out property <int> b-val: 211;
+    in property <bool> hw-supported: false;
+    callback zone-selected(int);
+    callback zone-rgb-changed(int, int, int, int);
+    callback sync-zones-requested();
+    callback apply-requested(int, int, int, int);
+
+    title: "4-Zone RGB Keyboard (HID 0x048D:0xC965)";
+    icon: "keyboard";
+
+    HorizontalLayout {
+        alignment: space-between;
+        M3Chip {
+            label: root.hw-supported ? "4-Zone HID Detected" : "HID Not Detected (Settings Saved Locally)";
+            tone: root.hw-supported ? "success" : "neutral";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            M3Button { label: "Sync All Zones"; variant: "outlined"; clicked => { root.sync-zones-requested(); } }
+            M3Button {
+                label: "Apply to Hardware";
+                variant: "filled";
+                clicked => { root.apply-requested(root.selected-preset, root.selected-effect, root.selected-speed, root.selected-brightness); }
+            }
+        }
+    }
+
+    // Visual 4-Zone Keyboard Strip
+    HorizontalLayout {
+        spacing: 8px;
+        for z in [
+            { idx: 0, label: "Zone 1 (WASD)", col: root.zone1-color },
+            { idx: 1, label: "Zone 2 (Center)", col: root.zone2-color },
+            { idx: 2, label: "Zone 3 (Right)", col: root.zone3-color },
+            { idx: 3, label: "Zone 4 (Numpad)", col: root.zone4-color },
+        ] : Rectangle {
+            horizontal-stretch: 1;
+            height: 60px;
+            border-radius: Theme.radius-md;
+            background: z.col;
+            border-width: root.active-zone == z.idx ? 3px : 1px;
+            border-color: root.active-zone == z.idx ? Theme.text-primary : Theme.outline;
+
+            Rectangle {
+                x: 6px; y: parent.height - 24px;
+                width: parent.width - 12px; height: 18px;
+                border-radius: 6px;
+                background: #00000088;
+                Text {
+                    text: z.label;
+                    font-size: 10.5px;
+                    font-weight: 600;
+                    color: #FFFFFF;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.active-zone = z.idx;
+                    root.zone-selected(z.idx);
+                }
+            }
+        }
+    }
+
+    // Color channel sliders
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text { text: "Red (" + root.r-val + ")"; font-size: 11.5px; font-weight: 600; color: Theme.danger; }
+            Slider {
+                minimum: 0; maximum: 255; value: root.r-val;
+                changed(v) => { root.r-val = round(v); root.zone-rgb-changed(root.active-zone, root.r-val, root.g-val, root.b-val); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text { text: "Green (" + root.g-val + ")"; font-size: 11.5px; font-weight: 600; color: Theme.success; }
+            Slider {
+                minimum: 0; maximum: 255; value: root.g-val;
+                changed(v) => { root.g-val = round(v); root.zone-rgb-changed(root.active-zone, root.r-val, root.g-val, root.b-val); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text { text: "Blue (" + root.b-val + ")"; font-size: 11.5px; font-weight: 600; color: Theme.primary; }
+            Slider {
+                minimum: 0; maximum: 255; value: root.b-val;
+                changed(v) => { root.b-val = round(v); root.zone-rgb-changed(root.active-zone, root.r-val, root.g-val, root.b-val); }
+            }
+        }
+    }
+
+    M3Divider {}
+
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Preset"; font-size: 11.5px; color: Theme.text-secondary; }
+            ComboBox { model: ["Off", "Preset 1", "Preset 2", "Preset 3", "Preset 4"]; current-index <=> root.selected-preset; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Effect"; font-size: 11.5px; color: Theme.text-secondary; }
+            ComboBox { model: ["Static", "Breath", "Smooth", "Wave RTL", "Wave LTR"]; current-index <=> root.selected-effect; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Speed"; font-size: 11.5px; color: Theme.text-secondary; }
+            ComboBox { model: ["Slowest", "Slow", "Fast", "Fastest"]; current-index <=> root.selected-speed; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Brightness"; font-size: 11.5px; color: Theme.text-secondary; }
+            ComboBox { model: ["Low", "High"]; current-index <=> root.selected-brightness; }
+        }
+    }
+}
+
+export component SpectrumRgbPanel inherits GroupedSection {
+    in-out property <int> active-profile: 1;
+    in-out property <int> brightness: 6;
+    in property <bool> hw-supported: false;
+    callback apply-profile(int, int);
+    callback brightness-changed(int);
+
+    title: "Spectrum Per-Key RGB (HID 0x048D Usage 0xFF89)";
+    icon: "keyboard";
+
+    HorizontalLayout {
+        alignment: space-between;
+        M3Chip {
+            label: root.hw-supported ? "Spectrum Controller Ready" : "Spectrum Hardware Not Detected";
+            tone: root.hw-supported ? "success" : "neutral";
+        }
+        Text {
+            text: "Profile " + root.active-profile + " of 6";
+            font-size: 12px;
+            font-weight: 600;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        for p in [1, 2, 3, 4, 5, 6] : M3Button {
+            horizontal-stretch: 1;
+            label: "P" + p;
+            variant: root.active-profile == p ? "filled" : "tonal";
+            clicked => {
+                root.active-profile = p;
+                root.apply-profile(p, root.brightness);
+            }
+        }
+    }
+
+    SettingRow {
+        title: "Spectrum Brightness";
+        subtitle: "Level " + root.brightness + " / 9";
+        Slider {
+            width: 240px;
+            minimum: 0;
+            maximum: 9;
+            value: root.brightness;
+            released(v) => {
+                root.brightness = round(v);
+                root.brightness-changed(root.brightness);
+            }
+        }
+    }
+}
+
+export component LampArrayPanel inherits GroupedSection {
+    in-out property <int> effect-idx: 2;
+    in-out property <int> brightness: 80;
+    in-out property <int> speed: 50;
+    in-out property <bool> smooth-mode: true;
+    callback apply-lamp-array(int, int, int, bool);
+
+    title: "Windows Dynamic Lighting (Gen 10+ LampArray Config)";
+    icon: "keyboard";
+
+    Text {
+        text: "Persists preferences to lamp_array.json. Live Windows Dynamic Lighting HID/WinRT output requires Windows 11 Dynamic Lighting enabled in OS Settings.";
+        font-size: 11.5px;
+        color: Theme.text-secondary;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Effect"; font-size: 11.5px; color: Theme.text-secondary; }
+            ComboBox { model: ["Static", "Breathe", "Rainbow", "Wave", "Color Cycle", "Off"]; current-index <=> root.effect-idx; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Brightness (" + root.brightness + "%)"; font-size: 11.5px; color: Theme.text-secondary; }
+            Slider { minimum: 0; maximum: 100; value: root.brightness; changed(v) => { root.brightness = round(v); } }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            Text { text: "Speed (" + root.speed + "%)"; font-size: 11.5px; color: Theme.text-secondary; }
+            Slider { minimum: 1; maximum: 100; value: root.speed; changed(v) => { root.speed = round(v); } }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: space-between;
+        Switch { text: "Smooth Transitions"; checked <=> root.smooth-mode; }
+        M3Button {
+            label: "Save LampArray Config";
+            variant: "tonal";
+            clicked => { root.apply-lamp-array(root.effect-idx, root.brightness, root.speed, root.smooth-mode); }
+        }
+    }
+}

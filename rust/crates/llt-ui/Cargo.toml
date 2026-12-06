@@ -1,0 +1,45 @@
+[package]
+name = "llt-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "llt_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lenovo-legion-toolkit"
+path = "src/main.rs"
+
+[dependencies]
+llt-automation = { path = "../llt-automation" }
+llt-core = { path = "../llt-core" }
+llt-hw = { path = "../llt-hw" }
+llt-ipc = { path = "../llt-ipc" }
+llt-macro = { path = "../llt-macro" }
+llt-pluto = { path = "../llt-pluto" }
+llt-rgb = { path = "../llt-rgb" }
+llt-sensors = { path = "../llt-sensors" }
+raw-window-handle = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "raw-window-handle-06",
+    "compat-1-2",
+] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+windows = { workspace = true }
+
+[build-dependencies]
+slint-build = "1.19.1"
