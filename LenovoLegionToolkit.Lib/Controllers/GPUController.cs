@@ -19,7 +19,7 @@ using Resource = LenovoLegionToolkit.Lib.Resources.Resource;
 
 namespace LenovoLegionToolkit.Lib.Controllers;
 
-public class GPUController
+public class GPUController : IDisposable
 {
     private readonly AsyncLock _stateLock = new();
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
@@ -29,6 +29,7 @@ public class GPUController
     public int Interval { get; set; } = 5000;
 
     private CancellationTokenSource? _refreshCancellationTokenSource;
+    private Task? _refreshTask;
 
     private GPUState _state = GPUState.Unknown;
     private List<Process> _processes = [];
@@ -41,6 +42,7 @@ public class GPUController
 
     public event EventHandler<GPUStatus>? Refreshed;
     public bool IsStarted => _refreshCancellationTokenSource is not null;
+    public GPUState LastKnownState => _state;
 
     public bool IsSupported() => NVAPI.IsAvailable();
 
@@ -84,7 +86,7 @@ public class GPUController
 
             var cancellationTokenSource = new CancellationTokenSource();
             _refreshCancellationTokenSource = cancellationTokenSource;
-            _ = RefreshLoopAsync(startupDelay, cancellationTokenSource);
+            _refreshTask = RefreshLoopAsync(startupDelay, cancellationTokenSource);
         }
         finally
         {
@@ -98,16 +100,23 @@ public class GPUController
         try
         {
             var cancellationTokenSource = _refreshCancellationTokenSource;
+            var refreshTask = _refreshTask;
             if (cancellationTokenSource is null)
                 return;
 
             _refreshCancellationTokenSource = null;
+            _refreshTask = null;
             try
             {
                 await cancellationTokenSource.CancelAsync().ConfigureAwait(false);
 
-                await _refreshGate.WaitAsync().ConfigureAwait(false);
-                _refreshGate.Release();
+                if (refreshTask is not null)
+                    await refreshTask.ConfigureAwait(false);
+                else
+                {
+                    await _refreshGate.WaitAsync().ConfigureAwait(false);
+                    _refreshGate.Release();
+                }
             }
             finally
             {
@@ -146,7 +155,7 @@ public class GPUController
 
     public async Task KillGPUProcessesAsync()
     {
-        List<Process> processes;
+        List<int> processIds;
         string? gpuInstanceId;
 
         using (await _stateLock.LockAsync().ConfigureAwait(false))
@@ -156,31 +165,33 @@ public class GPUController
                 return;
             }
 
-            processes = [.. _processes];
+            processIds = [];
+            foreach (var process in _processes)
+            {
+                try { processIds.Add(process.Id); }
+                catch { /* Process may have exited or been disposed. */ }
+            }
             gpuInstanceId = _gpuInstanceId;
         }
 
-        if (string.IsNullOrEmpty(gpuInstanceId) || processes.Count == 0)
+        if (string.IsNullOrEmpty(gpuInstanceId) || processIds.Count == 0)
         {
             return;
         }
 
         Log.Instance.Trace($"Killing GPU processes... [gpuInstanceId={gpuInstanceId}]");
 
-        foreach (var process in processes)
+        foreach (var pid in processIds)
         {
             try
             {
+                using var process = Process.GetProcessById(pid);
                 process.Kill(true);
                 await process.WaitForExitAsync().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                Log.Instance.Trace($"Couldn't kill process. [pid={process.Id}, name={process.ProcessName}]", ex);
-            }
-            finally
-            {
-                process.Dispose();
+                Log.Instance.Trace($"Couldn't kill process. [pid={pid}]", ex);
             }
         }
     }
@@ -258,10 +269,12 @@ public class GPUController
         var hybridModeFeature = IoCContainer.Resolve<HybridModeFeature>();
         if (hybridModeFeature.ShouldKeepDGPUAsleep())
         {
+            List<Process> staleProcesses;
             using (await _stateLock.LockAsync(token).ConfigureAwait(false))
             {
-                SetPoweredOffState();
+                staleProcesses = SetPoweredOffState();
             }
+            DisposeProcesses(staleProcesses);
             Log.Instance.Trace($"dGPU eject is being ensured — skipping NVAPI refresh.");
 
             return;
@@ -278,15 +291,16 @@ public class GPUController
         var gpu = NVAPI.GetGPU();
         if (gpu is null)
         {
+            List<Process> staleProcesses;
             using (await _stateLock.LockAsync(token).ConfigureAwait(false))
             {
+                staleProcesses = ReplaceProcesses([], []);
                 _state = GPUState.NvidiaGpuNotFound;
                 _performanceState = null;
-                _processes = [];
-                _allProcesses = [];
                 _gpuInstanceId = null;
                 _sleepBlockerReason = null;
             }
+            DisposeProcesses(staleProcesses);
 
             return;
         }
@@ -295,10 +309,12 @@ public class GPUController
         if (coprocInfo != null && coprocInfo.PowerState is CoprocPowerState.Gc6 or CoprocPowerState.GcOff)
         {
             CurrentPerformanceState = null;
+            List<Process> staleProcesses;
             using (await _stateLock.LockAsync(token).ConfigureAwait(false))
             {
-                SetPoweredOffState();
+                staleProcesses = SetPoweredOffState();
             }
+            DisposeProcesses(staleProcesses);
 
             if (oldState != GPUState.PoweredOff)
                 Log.Instance.Trace($"dGPU is powered off. [reason=coprocPowerState, powerState={coprocInfo.PowerState}]");
@@ -326,10 +342,12 @@ public class GPUController
         catch (NVIDIAApiException ex) when (ex.Status == Status.PortIdNotFound || ex.Status == Status.GpuNotPowered)
         {
             CurrentPerformanceState = null;
+            List<Process> staleProcesses;
             using (await _stateLock.LockAsync(token).ConfigureAwait(false))
             {
-                SetPoweredOffState();
+                staleProcesses = SetPoweredOffState();
             }
+            DisposeProcesses(staleProcesses);
 
             if (oldState != GPUState.PoweredOff)
                 Log.Instance.Trace($"dGPU is powered off. [reason=nvapiException, status={ex.Status}]");
@@ -364,14 +382,15 @@ public class GPUController
         {
             Log.Instance.Trace($"NVAPI exception in GetActiveProcesses.", ex);
             NVAPI.IsInitialized = false;
+            List<Process> staleProcesses;
             using (await _stateLock.LockAsync(token).ConfigureAwait(false))
             {
+                staleProcesses = ReplaceProcesses([], []);
                 _state = GPUState.Unknown;
                 _performanceState = null;
-                _processes = [];
-                _allProcesses = [];
                 _gpuInstanceId = null;
             }
+            DisposeProcesses(staleProcesses);
 
             return;
         }
@@ -413,15 +432,16 @@ public class GPUController
             }
         }
 
+        List<Process> replacedProcesses;
         using (await _stateLock.LockAsync(token).ConfigureAwait(false))
         {
+            replacedProcesses = ReplaceProcesses(newProcesses, newAllProcesses);
             _state = newState;
             _performanceState = newPerformanceState;
-            _processes = newProcesses;
-            _allProcesses = newAllProcesses;
             _gpuInstanceId = newGpuInstanceId;
             _sleepBlockerReason = newSleepBlockerReason;
         }
+        DisposeProcesses(replacedProcesses);
 
         if ((oldState is GPUState.PoweredOff or GPUState.Unknown or GPUState.NvidiaGpuNotFound) &&
             (newState is GPUState.Active or GPUState.Inactive or GPUState.MonitorConnected))
@@ -617,14 +637,46 @@ public class GPUController
         }
     }
 
-    private void SetPoweredOffState()
+    private List<Process> SetPoweredOffState()
     {
+        var stale = ReplaceProcesses([], []);
         _state = GPUState.PoweredOff;
         _performanceState = Resource.GPUController_PoweredOff;
-        _processes = [];
-        _allProcesses = [];
         _gpuInstanceId = null;
         _sleepBlockerReason = null;
+        return stale;
+    }
+
+    private List<Process> ReplaceProcesses(List<Process> newProcesses, List<Process> newAllProcesses)
+    {
+        var previous = new HashSet<Process>(ReferenceEqualityComparer.Instance);
+        foreach (var p in _allProcesses) previous.Add(p);
+        foreach (var p in _processes) previous.Add(p);
+
+        _processes = newProcesses;
+        _allProcesses = newAllProcesses;
+
+        return [.. previous];
+    }
+
+    internal static void DisposeProcesses(IEnumerable<Process> processes)
+    {
+        foreach (var process in processes)
+        {
+            try { process.Dispose(); }
+            catch { /* Ignore */ }
+        }
+    }
+
+    public void Dispose()
+    {
+        var cts = Interlocked.Exchange(ref _refreshCancellationTokenSource, null);
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+        cts?.Dispose();
+
+        var stale = ReplaceProcesses([], []);
+        DisposeProcesses(stale);
+        GC.SuppressFinalize(this);
     }
 
     private static string FormatBlockerReason(GC6DebugInfoV2 debugInfo)

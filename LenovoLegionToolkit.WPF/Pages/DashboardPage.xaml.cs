@@ -36,6 +36,16 @@ public partial class DashboardPage
         RefreshSensorControl();
         EnsureConfigFilesExist();
 
+        Loaded += DashboardPage_Loaded;
+        Unloaded += DashboardPage_Unloaded;
+    }
+
+    private void DashboardPage_Loaded(object sender, RoutedEventArgs e)
+    {
+        EnsureConfigFilesExist();
+        RefreshSensorControlIfNeeded();
+
+        MessagingCenter.Unsubscribe<SensorDashboardSwappedMessage>(this);
         MessagingCenter.Subscribe<SensorDashboardSwappedMessage>(this, _ =>
         {
             Dispatcher.Invoke(() =>
@@ -44,7 +54,23 @@ public partial class DashboardPage
                 RefreshSensorControl();
             });
         });
+    }
 
+    private void DashboardPage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        MessagingCenter.Unsubscribe<SensorDashboardSwappedMessage>(this);
+    }
+
+    private void RefreshSensorControlIfNeeded()
+    {
+        var wantsV2 = _settings.Store.EnableHardwareSensors
+                      && _settings.Store.UseNewSensorDashboard
+                      && PawnIOHelper.GetPawnIOState() == PawnIOState.Installed;
+
+        if ((wantsV2 && sensorControl is SensorsControlV2) || (!wantsV2 && sensorControl is SensorsControl))
+            return;
+
+        RefreshSensorControl();
     }
 
     private void RefreshSensorControl()
@@ -93,7 +119,14 @@ public partial class DashboardPage
 
     private async void DashboardPage_Initialized(object? sender, EventArgs e)
     {
-        await RefreshAsync();
+        try
+        {
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"DashboardPage_Initialized failed.", ex);
+        }
     }
 
     private async Task RefreshAsync()
@@ -171,7 +204,7 @@ public partial class DashboardPage
 
             await Task.WhenAll(initializationTasks);
 
-            App.MainWindowInstance!.SetVisual();
+            App.MainWindowInstance?.SetVisual();
         }
         finally
         {

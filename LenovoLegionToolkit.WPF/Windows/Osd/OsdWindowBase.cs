@@ -506,11 +506,11 @@ public abstract class OsdWindowBase : Window
     {
         var converter = new BrushConverter();
 
-        _categoryBrush = (Brush)converter.ConvertFromString(_OsdSettings.Store.CategoryColor)!;
-        _labelBrush = (Brush)converter.ConvertFromString(_OsdSettings.Store.LabelColor)!;
-        _valueBrush = (Brush)converter.ConvertFromString(_OsdSettings.Store.ValueColor)!;
-        _warningBrush = (Brush)converter.ConvertFromString(_OsdSettings.Store.WarningColor)!;
-        _criticalBrush = (Brush)converter.ConvertFromString(_OsdSettings.Store.CriticalColor)!;
+        _categoryBrush = ParseFrozenBrush(converter, _OsdSettings.Store.CategoryColor, Brushes.White);
+        _labelBrush = ParseFrozenBrush(converter, _OsdSettings.Store.LabelColor, Brushes.White);
+        _valueBrush = ParseFrozenBrush(converter, _OsdSettings.Store.ValueColor, Brushes.White);
+        _warningBrush = ParseFrozenBrush(converter, _OsdSettings.Store.WarningColor, Brushes.Goldenrod);
+        _criticalBrush = ParseFrozenBrush(converter, _OsdSettings.Store.CriticalColor, Brushes.Red);
 
         this.SetClickThrough(_OsdSettings.Store.IsLocked);
 
@@ -518,6 +518,28 @@ public abstract class OsdWindowBase : Window
         {
             SetDefaultWindowPosition();
         }
+    }
+
+    private static Brush ParseFrozenBrush(BrushConverter converter, string? color, Brush fallback)
+    {
+        if (string.IsNullOrWhiteSpace(color))
+            return fallback;
+
+        try
+        {
+            if (converter.ConvertFromString(color) is Brush brush)
+            {
+                if (brush.CanFreeze && !brush.IsFrozen)
+                    brush.Freeze();
+                return brush;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"Invalid OSD brush color '{color}', falling back to default.", ex);
+        }
+
+        return fallback;
     }
 
     protected void ApplyCornerRadius(Border border)
@@ -721,18 +743,25 @@ public abstract class OsdWindowBase : Window
 
     private async void CheckAndUpdateFpsMonitoring()
     {
-        bool shouldMonitor = IsVisible && ShouldMonitorFps();
-
-        switch (shouldMonitor)
+        try
         {
-            case true when !_fpsMonitoringStarted:
-                _fpsMonitoringStarted = true;
-                await StartFpsMonitoringAsync();
-                break;
-            case false when _fpsMonitoringStarted:
-                _fpsMonitoringStarted = false;
-                StopFpsMonitoring();
-                break;
+            bool shouldMonitor = IsVisible && ShouldMonitorFps();
+
+            switch (shouldMonitor)
+            {
+                case true when !_fpsMonitoringStarted:
+                    _fpsMonitoringStarted = true;
+                    await StartFpsMonitoringAsync();
+                    break;
+                case false when _fpsMonitoringStarted:
+                    _fpsMonitoringStarted = false;
+                    StopFpsMonitoring();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"Failed to update FPS monitoring state.", ex);
         }
     }
 
@@ -876,9 +905,10 @@ public abstract class OsdWindowBase : Window
     private async Task RefreshSensorsDataAsync(CancellationToken token)
     {
         var groupSnapshot = _sensorsGroupControllers.Snapshot;
+        var activeItems = _activeItems;
 
         SensorsData? mainData = null;
-        if (_hasLenovoController)
+        if (_hasLenovoController && NeedsLenovoControllerData(activeItems))
         {
             mainData = await _controller.GetDataAsync();
         }
@@ -924,6 +954,12 @@ public abstract class OsdWindowBase : Window
 
         await Dispatcher.BeginInvoke(() => UpdateSensorData(snapshot), DispatcherPriority.Normal);
     }
+
+    internal static bool NeedsLenovoControllerData(IReadOnlySet<OsdItem> activeItems) =>
+        activeItems.Contains(OsdItem.CpuFan) ||
+        activeItems.Contains(OsdItem.GpuFan) ||
+        activeItems.Contains(OsdItem.MotherboardTemperature) ||
+        activeItems.Contains(OsdItem.SystemFans);
 
     protected abstract void UpdateSensorData(SensorSnapshot data);
 

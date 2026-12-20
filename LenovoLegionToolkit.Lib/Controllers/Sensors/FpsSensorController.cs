@@ -31,7 +31,7 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
 
         private FpsData _currentFpsData = new FpsData();
         private CancellationTokenSource? _cancellationTokenSource;
-        private Process? _currentMonitoredProcess;
+        private int? _currentMonitoredProcessId;
         private readonly Lock _lockObject = new Lock();
         private bool _isRunning = false;
         private CancellationTokenSource? _currentProcessTokenSource;
@@ -61,37 +61,42 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
 
         public Task StartMonitoringAsync()
         {
-            if (_isRunning) return Task.CompletedTask;
+            CancellationToken token;
+            lock (_lockObject)
+            {
+                if (_isRunning) return Task.CompletedTask;
 
-            _isRunning = true;
-            _cancellationTokenSource = new CancellationTokenSource();
-            // Capture the token: re-reading the field would let a stale loop adopt a newer session's token.
-            var token = _cancellationTokenSource.Token;
+                _isRunning = true;
+                _cancellationTokenSource?.Dispose();
+                _cancellationTokenSource = new CancellationTokenSource();
+                // Capture the token: re-reading the field would let a stale loop adopt a newer session's token.
+                token = _cancellationTokenSource.Token;
+            }
 
             _ = Task.Run(async () =>
             {
-                Process? lastProcess = null;
+                int? lastProcessId = null;
 
                 while (!token.IsCancellationRequested)
                 {
                     try
                     {
-                        var currentProcess = GetForegroundProcess();
+                        var currentProcess = GetForegroundProcessInfo();
 
-                        if (currentProcess != null && currentProcess.Id != lastProcess?.Id)
+                        if (currentProcess is { } info && info.Id != lastProcessId)
                         {
                             StopProcessMonitoring();
 
-                            if (!currentProcess.HasExited)
+                            if (!token.IsCancellationRequested)
                             {
-                                await StartProcessMonitoringAsync(currentProcess).ConfigureAwait(false);
-                                lastProcess = currentProcess;
+                                await StartProcessMonitoringAsync(info.Id, info.Name, token).ConfigureAwait(false);
+                                lastProcessId = info.Id;
                             }
                         }
-                        else if (currentProcess == null && _currentMonitoredProcess != null || currentProcess != null && _currentMonitoredProcess != null && currentProcess.Id == _currentMonitoredProcess.Id && _currentMonitoredProcess.HasExited)
+                        else if (currentProcess is null && _currentMonitoredProcessId is not null)
                         {
                             StopProcessMonitoring();
-                            lastProcess = null;
+                            lastProcessId = null;
                         }
 
                         await Task.Delay(1000, token).ConfigureAwait(false);
@@ -115,8 +120,20 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
 
         public void StopMonitoring()
         {
-            _isRunning = false;
-            _cancellationTokenSource?.Cancel();
+            CancellationTokenSource? sessionCts;
+            lock (_lockObject)
+            {
+                _isRunning = false;
+                sessionCts = _cancellationTokenSource;
+                _cancellationTokenSource = null;
+            }
+
+            if (sessionCts is not null)
+            {
+                try { sessionCts.Cancel(); } catch (ObjectDisposedException) { }
+                sessionCts.Dispose();
+            }
+
             StopProcessMonitoring();
         }
 
@@ -133,7 +150,7 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
             }
         }
 
-        private Process? GetForegroundProcess()
+        private (int Id, string Name)? GetForegroundProcessInfo()
         {
             try
             {
@@ -150,73 +167,83 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
                 }
 
                 using var process = Process.GetProcessById((int)processId);
+                var name = process.ProcessName;
 
-                if (string.IsNullOrEmpty(process.ProcessName) || process.HasExited)
+                if (string.IsNullOrEmpty(name) || process.HasExited)
                     return null;
 
-                return IsProcessBlacklisted(process.ProcessName) ? null : Process.GetProcessById((int)processId);
+                return IsProcessBlacklisted(name) ? null : ((int)processId, name);
             }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
             catch (Win32Exception) { return null; }
         }
 
-        private Task StartProcessMonitoringAsync(Process process)
+        private Task StartProcessMonitoringAsync(int processId, string processName, CancellationToken sessionToken)
         {
+            CancellationTokenSource? linkedTokenSource = null;
             try
             {
-                _currentProcessTokenSource = new CancellationTokenSource();
-                _currentMonitoredProcess = process;
+                CancellationToken processToken;
+                lock (_lockObject)
+                {
+                    if (!_isRunning || sessionToken.IsCancellationRequested)
+                        return Task.CompletedTask;
 
-                var request = new FpsRequest((uint)process.Id);
-                var linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
-                    _currentProcessTokenSource.Token,
-                    _cancellationTokenSource?.Token ?? CancellationToken.None);
+                    _currentProcessTokenSource?.Dispose();
+                    _currentProcessTokenSource = new CancellationTokenSource();
+                    _currentMonitoredProcessId = processId;
+                    processToken = _currentProcessTokenSource.Token;
+                }
+
+                var request = new FpsRequest((uint)processId);
+                linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(processToken, sessionToken);
+                var capturedLinked = linkedTokenSource;
+                linkedTokenSource = null;
 
                 var monitoringTask = Task.Run(async () =>
                 {
                     try
                     {
-                        await FpsInspector.StartForeverAsync(request, OnFpsDataReceived, linkedTokenSource.Token).ConfigureAwait(true);
+                        await FpsInspector.StartForeverAsync(request, OnFpsDataReceived, capturedLinked.Token).ConfigureAwait(true);
                     }
                     finally
                     {
-                        linkedTokenSource.Dispose();
+                        capturedLinked.Dispose();
                     }
                 }, CancellationToken.None);
 
                 monitoringTask.ContinueWith(t =>
                 {
-                    if (t.IsCanceled)
-                    {
-                        return;
-                    }
-
-                    if (!t.IsFaulted)
+                    if (t.IsCanceled || !t.IsFaulted)
                     {
                         return;
                     }
 
                     var ex = t.Exception?.Flatten().InnerException ?? t.Exception;
 
-                    Log.Instance.Trace($"Monitoring failed for {process.ProcessName}", ex!);
+                    Log.Instance.Trace($"Monitoring failed for {processName}", ex!);
 
                     lock (_lockObject)
                     {
-                        if (_currentMonitoredProcess?.Id == process.Id)
+                        if (_currentMonitoredProcessId == processId)
                         {
-                            _currentMonitoredProcess = null;
+                            _currentMonitoredProcessId = null;
                         }
                     }
                 }, TaskContinuationOptions.ExecuteSynchronously);
             }
             catch (Exception ex)
             {
-                Log.Instance.Trace($"Failed to start monitoring for {process.ProcessName}", ex);
+                linkedTokenSource?.Dispose();
+                Log.Instance.Trace($"Failed to start monitoring for {processName}", ex);
 
                 lock (_lockObject)
                 {
-                    _currentMonitoredProcess = null;
+                    if (_currentMonitoredProcessId == processId)
+                    {
+                        _currentMonitoredProcessId = null;
+                    }
                 }
             }
 
@@ -227,17 +254,23 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
         {
             try
             {
-                _currentProcessTokenSource?.Cancel();
-                _currentProcessTokenSource?.Dispose();
-                _currentProcessTokenSource = null;
-
+                CancellationTokenSource? processCts;
                 lock (_lockObject)
                 {
-                    if (_currentMonitoredProcess != null)
+                    processCts = _currentProcessTokenSource;
+                    _currentProcessTokenSource = null;
+
+                    if (_currentMonitoredProcessId is not null)
                     {
-                        _currentMonitoredProcess = null;
+                        _currentMonitoredProcessId = null;
                         _currentFpsData = new FpsData();
                     }
+                }
+
+                if (processCts is not null)
+                {
+                    try { processCts.Cancel(); } catch (ObjectDisposedException) { }
+                    processCts.Dispose();
                 }
 
                 FpsDataUpdated?.Invoke(this, GetCurrentFpsData());
@@ -273,8 +306,7 @@ namespace LenovoLegionToolkit.Lib.Controllers.Sensors
         public void Dispose()
         {
             StopMonitoring();
-            _cancellationTokenSource?.Dispose();
-            _currentProcessTokenSource?.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

@@ -125,7 +125,6 @@
                 Margin="0,0,12,12"
                 Cursor=""
                 Frame="{Binding ElementName=_rootFrame}"
-                Navigated="NavigationStore_Navigated"
                 SelectedPageIndex="0"
                 TransitionDuration="100"
                 TransitionType="FadeIn">

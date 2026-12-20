@@ -53,7 +53,7 @@ public class TrayHelper : IDisposable
         notifyIcon.OnClick += (_, _) => _bringToForeground();
         _notifyIcon = notifyIcon;
 
-        _themeManager.ThemeApplied += (_, _) => _contextMenu.Resources = App.Current.Resources;
+        _themeManager.ThemeApplied += ThemeManager_ThemeApplied;
     }
 
     public async Task InitializeAsync()
@@ -62,7 +62,20 @@ public class TrayHelper : IDisposable
         pipelines = pipelines.Where(p => p.Trigger is null).ToList();
         SetAutomationItems(pipelines);
 
-        _automationProcessor.PipelinesChanged += (_, p) => SetAutomationItems(p);
+        _automationProcessor.PipelinesChanged += AutomationProcessor_PipelinesChanged;
+    }
+
+    private void ThemeManager_ThemeApplied(object? sender, EventArgs e)
+    {
+        _contextMenu.Resources = App.Current.Resources;
+    }
+
+    private void AutomationProcessor_PipelinesChanged(object? sender, List<AutomationPipeline> pipelines)
+    {
+        if (_contextMenu.Dispatcher.CheckAccess())
+            SetAutomationItems(pipelines);
+        else
+            _contextMenu.Dispatcher.InvokeAsync(() => SetAutomationItems(pipelines));
     }
 
     private void InitializeStaticItems(INavigation navigation)
@@ -77,11 +90,15 @@ public class TrayHelper : IDisposable
             };
             navigationMenuItem.Click += async (_, _) =>
             {
-                _contextMenu.IsOpen = false;
-                _bringToForeground();
+                try
+                {
+                    _contextMenu.IsOpen = false;
+                    _bringToForeground();
 
-                await Task.Delay(TimeSpan.FromMilliseconds(500));
-                navigation.Navigate(navigationItem.PageTag);
+                    await Task.Delay(TimeSpan.FromMilliseconds(500));
+                    navigation.Navigate(navigationItem.PageTag);
+                }
+                catch { /* Ignore */ }
             };
             _contextMenu.Items.Add(navigationMenuItem);
         }
@@ -99,8 +116,12 @@ public class TrayHelper : IDisposable
         var closeMenuItem = new MenuItem { Header = Resource.Close, Tag = STATIC_TAG };
         closeMenuItem.Click += async (_, _) =>
         {
-            _contextMenu.IsOpen = false;
-            await App.Current.ShutdownAsync();
+            try
+            {
+                _contextMenu.IsOpen = false;
+                await App.Current.ShutdownAsync();
+            }
+            catch { /* Ignore */ }
         };
         _contextMenu.Items.Add(closeMenuItem);
     }
@@ -151,6 +172,9 @@ public class TrayHelper : IDisposable
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+
+        _themeManager.ThemeApplied -= ThemeManager_ThemeApplied;
+        _automationProcessor.PipelinesChanged -= AutomationProcessor_PipelinesChanged;
 
         if (_notifyIcon is not null)
             _notifyIcon.Visible = false;

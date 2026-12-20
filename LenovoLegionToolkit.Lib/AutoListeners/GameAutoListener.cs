@@ -291,6 +291,7 @@ public class GameAutoListener : AbstractAutoListener<GameAutoListener.ChangedEve
     private void HandleGpuProcesses(GPUStatus status, bool initial)
     {
         var toCleanup = new HashSet<Process>(ReferenceEqualityComparer.Instance);
+        var toDispose = new HashSet<Process>(ReferenceEqualityComparer.Instance);
 
         try
         {
@@ -303,6 +304,9 @@ public class GameAutoListener : AbstractAutoListener<GameAutoListener.ChangedEve
 
                 foreach (var process in status.Processes)
                 {
+                    Process? ownedProcess = null;
+                    var retained = false;
+
                     try
                     {
                         if (process.HasExited)
@@ -322,14 +326,23 @@ public class GameAutoListener : AbstractAutoListener<GameAutoListener.ChangedEve
                             continue;
                         }
 
-                        var processPath = process.GetFileName();
+                        // Open an owned handle so GPUController can safely dispose its snapshot handles on the next poll.
+                        ownedProcess = Process.GetProcessById(id);
+                        var processPath = ownedProcess.GetFileName();
                         var prefix = initial ? "Found already running game" : "Game detected";
                         Log.Instance.Trace($"{prefix}: {processName} [Source: Discrete GPU] [pid={id}, path={processPath ?? "Unknown"}]");
-                        TryTrackProcess(process, id, toCleanup);
+                        retained = TryTrackProcess(ownedProcess, id, toCleanup);
                     }
                     catch (Exception ex)
                     {
                         Log.Instance.Trace($"Failed to handle GPU process {TryGetId(process)?.ToString() ?? "Unknown"}.", ex);
+                    }
+                    finally
+                    {
+                        if (ownedProcess is not null && !retained && !toCleanup.Contains(ownedProcess))
+                        {
+                            toDispose.Add(ownedProcess);
+                        }
                     }
                 }
             }
@@ -341,6 +354,7 @@ public class GameAutoListener : AbstractAutoListener<GameAutoListener.ChangedEve
         finally
         {
             CleanupProcesses(toCleanup);
+            DisposeProcesses(toDispose);
         }
     }
 

@@ -154,8 +154,9 @@ public class SensorsGroupController : IDisposable
     private HardwareUpdateScope ComputeScopeFromSensorItems(IEnumerable<SensorItem> items)
     {
         var set = items as HashSet<SensorItem> ?? new HashSet<SensorItem>(items);
+        var checkAvailability = _hardwareInitialized;
         return _allProviders
-            .Where(p => p.IsAvailable && set.Overlaps(p.ProvidedSensorItems))
+            .Where(p => (!checkAvailability || p.IsAvailable) && set.Overlaps(p.ProvidedSensorItems))
             .Select(p => p.Scope)
             .Aggregate(HardwareUpdateScope.None, (a, b) => a | b);
     }
@@ -163,8 +164,9 @@ public class SensorsGroupController : IDisposable
     private HardwareUpdateScope ComputeScopeFromOsdItems(IEnumerable<OsdItem> items)
     {
         var set = items as HashSet<OsdItem> ?? new HashSet<OsdItem>(items);
+        var checkAvailability = _hardwareInitialized;
         return _allProviders
-            .Where(p => p.IsAvailable && set.Overlaps(p.ProvidedOsdItems))
+            .Where(p => (!checkAvailability || p.IsAvailable) && set.Overlaps(p.ProvidedOsdItems))
             .Select(p => p.Scope)
             .Aggregate(HardwareUpdateScope.None, (a, b) => a | b);
     }
@@ -191,7 +193,7 @@ public class SensorsGroupController : IDisposable
         return LibreHardwareMonitorInitialState.Fail;
     }
 
-    private void PopulateHardware(bool updateSensors)
+    private void PopulateHardware(bool updateSensors, bool skipDgpu)
     {
         if (_computer is null)
         {
@@ -202,7 +204,7 @@ public class SensorsGroupController : IDisposable
         {
             try
             {
-                if (h.HardwareType == HardwareType.GpuNvidia && IsDgpuEjectInProgress())
+                if (h.HardwareType == HardwareType.GpuNvidia && skipDgpu)
                 {
                     _dgpuHardwareSkipped = true;
                     _hardware.Add(h);
@@ -220,7 +222,7 @@ public class SensorsGroupController : IDisposable
         }
     }
 
-    private void GetHardware()
+    private void GetHardware(bool skipDgpu)
     {
         lock (_hardwareLock)
         {
@@ -249,13 +251,12 @@ public class SensorsGroupController : IDisposable
 
                 _computer.Open();
 
-                var dgpuEjectInProgress = IsDgpuEjectInProgress();
-                if (!dgpuEjectInProgress)
+                if (!skipDgpu)
                 {
                     _computer.Accept(new UpdateVisitor());
                 }
 
-                PopulateHardware(updateSensors: dgpuEjectInProgress);
+                PopulateHardware(updateSensors: skipDgpu, skipDgpu: skipDgpu);
                 DiscoverHardware();
 
                 // Only mark initialized after a fully successful init. Setting this in
@@ -272,6 +273,32 @@ public class SensorsGroupController : IDisposable
                 throw;
             }
         }
+    }
+
+    private async Task<bool> ShouldSkipDgpuUpdateOnInitAsync()
+    {
+        if (IsDgpuEjectInProgress())
+            return true;
+
+        var gpuState = await _gpuController.GetLastKnownStateAsync().ConfigureAwait(false);
+        if (IsGpuInActive(gpuState))
+            return true;
+
+        if (gpuState == GPUState.Unknown)
+        {
+            try
+            {
+                if (await _hybridModeFeature.IsSupportedAsync().ConfigureAwait(false))
+                {
+                    var hybridState = await _hybridModeFeature.GetStateAsync().ConfigureAwait(false);
+                    if (hybridState is HybridModeState.OnIGPUOnly or HybridModeState.UMA)
+                        return true;
+                }
+            }
+            catch { /* Ignore */ }
+        }
+
+        return false;
     }
 
     private void DiscoverHardware()
@@ -293,7 +320,8 @@ public class SensorsGroupController : IDisposable
         try
         {
             if (_initialized) { InitialState = LibreHardwareMonitorInitialState.Initialized; return InitialState; }
-            await Task.Run(GetHardware).ConfigureAwait(false);
+            var skipDgpu = await ShouldSkipDgpuUpdateOnInitAsync().ConfigureAwait(false);
+            await Task.Run(() => GetHardware(skipDgpu)).ConfigureAwait(false);
             _initialized = _hardware.Count != 0;
             InitialState = _initialized ? LibreHardwareMonitorInitialState.Success : LibreHardwareMonitorInitialState.Fail;
             return InitialState;
@@ -419,27 +447,36 @@ public class SensorsGroupController : IDisposable
     #region Update
 
     private Task? _activeUpdateTask;
+    private HardwareUpdateScope _activeUpdateScope;
     private readonly Lock _updateTaskLock = new();
 
     public async Task UpdateAsync(bool force = false, HardwareUpdateScope scope = HardwareUpdateScope.All)
     {
-        if (_isResetting || !IsLibreHardwareMonitorInitialized()) return;
+        if (_isResetting || !IsLibreHardwareMonitorInitialized() || scope == HardwareUpdateScope.None) return;
 
-        var now = Environment.TickCount64;
-        if (!force && now - _lastUpdateTick < MIN_UPDATE_INTERVAL_MS) return;
-
-        Task? updateTask;
-        lock (_updateTaskLock)
+        var remainingScope = scope;
+        while (remainingScope != HardwareUpdateScope.None)
         {
-            if (_activeUpdateTask == null)
-            {
-                _activeUpdateTask = Task.Run(() => PerformUpdateInternal(scope));
-            }
-            updateTask = _activeUpdateTask;
-        }
+            var now = Environment.TickCount64;
+            if (!force && remainingScope == scope && now - _lastUpdateTick < MIN_UPDATE_INTERVAL_MS) return;
 
-        if (updateTask != null)
+            Task updateTask;
+            HardwareUpdateScope inFlightScope;
+            lock (_updateTaskLock)
+            {
+                if (_activeUpdateTask == null)
+                {
+                    _activeUpdateScope = remainingScope;
+                    _activeUpdateTask = Task.Run(() => PerformUpdateInternal(remainingScope));
+                }
+                updateTask = _activeUpdateTask;
+                inFlightScope = _activeUpdateScope;
+            }
+
             await updateTask.ConfigureAwait(false);
+            remainingScope &= ~inFlightScope;
+            force = true;
+        }
     }
 
     private async Task PerformUpdateInternal(HardwareUpdateScope scope)
@@ -477,7 +514,7 @@ public class SensorsGroupController : IDisposable
                             }
                         }
 
-                        if (!dgpuEjectInProgress && _dgpuHardwareSkipped)
+                        if (!gpuInactive && _dgpuHardwareSkipped)
                         {
                             DiscoverHardware();
                             _dgpuHardwareSkipped = false;
@@ -543,6 +580,7 @@ public class SensorsGroupController : IDisposable
             lock (_updateTaskLock)
             {
                 _activeUpdateTask = null;
+                _activeUpdateScope = HardwareUpdateScope.None;
             }
         }
     }
@@ -580,13 +618,13 @@ public class SensorsGroupController : IDisposable
                     return;
                 }
 
-                var dgpuEjectInProgress = IsDgpuEjectInProgress();
-                if (!dgpuEjectInProgress)
+                var skipDgpu = IsDgpuEjectInProgress() || IsGpuInActive(_gpuController.LastKnownState);
+                if (!skipDgpu)
                 {
                     _computer.Accept(new UpdateVisitor());
                 }
 
-                PopulateHardware(updateSensors: dgpuEjectInProgress);
+                PopulateHardware(updateSensors: skipDgpu, skipDgpu: skipDgpu);
                 DiscoverHardware();
             }
         }
@@ -672,15 +710,18 @@ public class SensorsGroupController : IDisposable
         _producerCts = null;
         _producerTask = null;
 
-        cts?.Cancel();
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
         if (task is not null)
         {
-            _ = ObserveProducerTaskAsync(task);
+            _ = ObserveProducerTaskAsync(task, cts);
         }
-        cts?.Dispose();
+        else
+        {
+            cts?.Dispose();
+        }
     }
 
-    private static async Task ObserveProducerTaskAsync(Task task)
+    private static async Task ObserveProducerTaskAsync(Task task, CancellationTokenSource? cts)
     {
         try
         {
@@ -690,6 +731,10 @@ public class SensorsGroupController : IDisposable
         catch (Exception ex)
         {
             Log.Instance.Trace($"Sensor producer loop failed during shutdown.", ex);
+        }
+        finally
+        {
+            cts?.Dispose();
         }
     }
 
@@ -710,8 +755,12 @@ public class SensorsGroupController : IDisposable
             {
                 if (!IsLibreHardwareMonitorInitialized())
                 {
-                    await Task.Delay(50, token).ConfigureAwait(false);
-                    continue;
+                    var state = await IsSupportedAsync().ConfigureAwait(false);
+                    if (state is not (LibreHardwareMonitorInitialState.Initialized or LibreHardwareMonitorInitialState.Success))
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+                        continue;
+                    }
                 }
 
                 await UpdateAsync(true, scope).ConfigureAwait(false);

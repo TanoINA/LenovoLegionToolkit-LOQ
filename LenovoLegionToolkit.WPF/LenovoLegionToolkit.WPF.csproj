@@ -35,11 +35,6 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<Compile Remove="Windows\Dashboard\EditSensorControl.cs" />
-		<Compile Remove="Windows\Dashboard\EditSensorDashboardWindow.xaml.cs" />
-	</ItemGroup>
-
-	<ItemGroup>
 		<PackageReference Include="Autofac" Version="9.0.0" />
 		<PackageReference Include="AvalonEdit" Version="6.3.1.120" />
 		<PackageReference Include="Humanizer" Version="3.0.1" />
@@ -66,10 +61,6 @@
 		<None Remove="Assets\Donate\Bartosz_Cichecki.jpg" />
 		<None Remove="Assets\Donate\Kaguya.png" />
 		<None Remove="Assets\Donate\Dr_Skinner.jpeg" />
-	</ItemGroup>
-
-	<ItemGroup>
-		<Page Remove="Windows\Dashboard\EditSensorDashboardWindow.xaml" />
 	</ItemGroup>
 
 	<ItemGroup>

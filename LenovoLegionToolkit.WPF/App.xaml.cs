@@ -182,24 +182,22 @@ public partial class App
             IoCContainer.Resolve<ExtensionManager>().Load();
             var deferredInitTask = StartBackgroundServicesAsync();
             await InitializeUIAsync();
+
+            if (Log.Instance.IsTraceEnabled)
+            {
+                Log.Instance.Trace($"Lenovo Legion Toolkit Version {Assembly.GetEntryAssembly()?.GetName().Version}");
+            }
+
+            InitOsd();
+            InitAppMessages();
+            LogIdentityStatus();
+
             await deferredInitTask;
 
-            await Dispatcher.InvokeAsync(() =>
+            if (AppFlags.Instance.Debug)
             {
-                if (Log.Instance.IsTraceEnabled)
-                {
-                    Log.Instance.Trace($"Lenovo Legion Toolkit Version {Assembly.GetEntryAssembly()?.GetName().Version}");
-                }
-
-                InitOsd();
-                InitAppMessages();
-                LogIdentityStatus();
-
-                if (AppFlags.Instance.Debug)
-                {
-                    Console.WriteLine(@"[Startup] Startup Complete.");
-                }
-            });
+                Console.WriteLine(@"[Startup] Startup Complete.");
+            }
         }
         catch (Exception ex)
         {
@@ -244,7 +242,7 @@ public partial class App
             return false;
         }
 
-        await Compatibility.PrintMachineInfoAsync().ConfigureAwait(false);
+        await Compatibility.PrintMachineInfoAsync();
 
         SetupExceptionHandling();
 
@@ -1043,7 +1041,13 @@ public partial class App
 
         _showPawnIONotify = PawnIOHelper.GetPawnIOState() is not PawnIOState.Installed;
 
-        _deferredInitTasks.Add(SafeInitAsync(InitSensorsHardwareAsync, "Sensors Hardware"));
+        // When launched minimized without OSD, defer LibreHardwareMonitor initialization until demanded.
+        var osdEnabled = IoCContainer.Resolve<OsdSettings>().Store.ShowOsd;
+        if (!AppFlags.Instance.Minimized || osdEnabled)
+        {
+            _deferredInitTasks.Add(SafeInitAsync(InitSensorsHardwareAsync, "Sensors Hardware"));
+        }
+
         _deferredInitTasks.Add(SafeInitAsync(InitSensorsControllerAsync, "Sensors Controller"));
 
         return Task.FromResult(true);

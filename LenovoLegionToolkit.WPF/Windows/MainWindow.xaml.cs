@@ -113,40 +113,47 @@ public partial class MainWindow
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        _contentGrid.Visibility = Visibility.Hidden;
+        try
+        {
+            _contentGrid.Visibility = Visibility.Hidden;
 
-        await AddNavigationItemsAsync();
+            await AddNavigationItemsAsync();
 
-        var actionManager = IoCContainer.Resolve<SpecialKeyActionManager>();
-        actionManager.WireUp(_specialKeyListener, () => Dispatcher.Invoke(BringToForeground));
-        actionManager.WireUp(_driverKeyListener);
-        actionManager.WireUp(_consumerControlKeyListener);
-        actionManager.WireUp(_keyboardHookListener, _consumerControlKeyListener);
+            var actionManager = IoCContainer.Resolve<SpecialKeyActionManager>();
+            actionManager.WireUp(_specialKeyListener, () => Dispatcher.Invoke(BringToForeground));
+            actionManager.WireUp(_driverKeyListener);
+            actionManager.WireUp(_consumerControlKeyListener);
+            actionManager.WireUp(_keyboardHookListener, _consumerControlKeyListener);
 
-        AddExtensionNavigationItems();
+            AddExtensionNavigationItems();
 
-        _contentGrid.Visibility = Visibility.Visible;
+            _contentGrid.Visibility = Visibility.Visible;
 
-        LoadDeviceInfo();
-        UpdateIndicators();
-        UpdateSupportIndicator();
-        CheckForUpdates();
+            LoadDeviceInfo();
+            UpdateIndicators();
+            UpdateSupportIndicator();
+            CheckForUpdates();
 
-        InputBindings.Add(new KeyBinding(new ActionCommand(_navigationStore.NavigateToNext), Key.Tab, ModifierKeys.Control));
-        InputBindings.Add(new KeyBinding(new ActionCommand(_navigationStore.NavigateToPrevious), Key.Tab, ModifierKeys.Control | ModifierKeys.Shift));
+            InputBindings.Add(new KeyBinding(new ActionCommand(_navigationStore.NavigateToNext), Key.Tab, ModifierKeys.Control));
+            InputBindings.Add(new KeyBinding(new ActionCommand(_navigationStore.NavigateToPrevious), Key.Tab, ModifierKeys.Control | ModifierKeys.Shift));
 
-        var key = (int)Key.D1;
-        foreach (var item in _navigationStore.Items.OfType<CustomNavigationItem>())
-            InputBindings.Add(new KeyBinding(new ActionCommand(() => _navigationStore.Navigate(item.PageTag)), (Key)key++, ModifierKeys.Control));
+            var key = (int)Key.D1;
+            foreach (var item in _navigationStore.Items.OfType<CustomNavigationItem>())
+                InputBindings.Add(new KeyBinding(new ActionCommand(() => _navigationStore.Navigate(item.PageTag)), (Key)key++, ModifierKeys.Control));
 
-        var trayHelper = new TrayHelper(_navigationStore, BringToForeground, TrayTooltipEnabled);
-        await trayHelper.InitializeAsync();
-        trayHelper.MakeVisible();
-        _trayHelper = trayHelper;
+            var trayHelper = new TrayHelper(_navigationStore, BringToForeground, TrayTooltipEnabled);
+            await trayHelper.InitializeAsync();
+            trayHelper.MakeVisible();
+            _trayHelper = trayHelper;
 
-        ApplyCompactLayout();
+            ApplyCompactLayout();
 
-        NavigateToFirstItemIfNeeded();
+            NavigateToFirstItemIfNeeded();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"MainWindow_Loaded failed.", ex);
+        }
     }
 
     private void NavigateToFirstItemIfNeeded()
@@ -233,13 +240,30 @@ public partial class MainWindow
         {
             Log.Instance.Trace($"Closing...");
 
-            await App.Current.ShutdownAsync();
+            // Cancel immediate window close so ShutdownAsync finishes before WPF tears down the dispatcher.
+            e.Cancel = true;
+            SuppressClosingEventHandler = true;
+            Hide();
+
+            try
+            {
+                await App.Current.ShutdownAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.Instance.Trace($"Failed to shut down cleanly.", ex);
+                App.Current.Shutdown();
+            }
         }
     }
 
     private void MainWindow_Closed(object? sender, EventArgs args)
     {
         _themeManager.ThemeApplied -= ThemeManager_ThemeApplied;
+        _vantageDisabler.OnRefreshed -= VantageDisabler_OnRefreshed;
+        _legionSpaceDisabler.OnRefreshed -= LegionSpaceDisabler_OnRefreshed;
+        _legionZoneDisabler.OnRefreshed -= LegionZoneDisabler_OnRefreshed;
+        _fnKeysDisabler.OnRefreshed -= FnKeysDisabler_OnRefreshed;
 
         _trayHelper?.Dispose();
         _trayHelper = null;
@@ -451,113 +475,128 @@ public partial class MainWindow
 
     private async void LoadDeviceInfo()
     {
-        string? modelName;
-
-        if (Compatibility.FakeMachineInformationMode)
+        try
         {
-            var fakeMi = await Compatibility.GetFakeMachineInformationAsync();
+            string? modelName;
 
-            if (fakeMi.HasValue)
+            if (Compatibility.FakeMachineInformationMode)
             {
-                modelName = fakeMi.Value.Model;
+                var fakeMi = await Compatibility.GetFakeMachineInformationAsync();
+
+                if (fakeMi.HasValue)
+                {
+                    modelName = fakeMi.Value.Model;
+                }
+                else
+                {
+                    var realMi = await Compatibility.GetMachineInformationAsync();
+                    modelName = realMi.Model;
+                }
             }
             else
             {
-                var realMi = await Compatibility.GetMachineInformationAsync();
-                modelName = realMi.Model;
+                var mi = await Compatibility.GetMachineInformationAsync();
+                modelName = mi.Model;
             }
-        }
-        else
-        {
-            var mi = await Compatibility.GetMachineInformationAsync();
-            modelName = mi.Model;
-        }
 
-        if (string.IsNullOrEmpty(modelName))
-        {
-            return;
-        }
+            if (string.IsNullOrEmpty(modelName))
+            {
+                return;
+            }
 
-        _deviceInfoIndicator.Content = modelName;
-        _deviceInfoIndicator.Visibility = Visibility.Visible;
+            _deviceInfoIndicator.Content = modelName;
+            _deviceInfoIndicator.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"Failed to load device info.", ex);
+        }
     }
+
+    private void VantageDisabler_OnRefreshed(object? sender, AbstractSoftwareDisabler.AbstractSoftwareDisablerEventArgs e)
+        => Dispatcher.InvokeAsync(() => _vantageIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed);
+
+    private void LegionSpaceDisabler_OnRefreshed(object? sender, AbstractSoftwareDisabler.AbstractSoftwareDisablerEventArgs e)
+        => Dispatcher.InvokeAsync(() => _legionSpaceIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed);
+
+    private void LegionZoneDisabler_OnRefreshed(object? sender, AbstractSoftwareDisabler.AbstractSoftwareDisablerEventArgs e)
+        => Dispatcher.InvokeAsync(() => _legionZoneIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed);
+
+    private void FnKeysDisabler_OnRefreshed(object? sender, AbstractSoftwareDisabler.AbstractSoftwareDisablerEventArgs e)
+        => Dispatcher.InvokeAsync(() => _fnKeysIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed);
 
     private void UpdateIndicators()
     {
         if (DisableConflictingSoftwareWarning)
             return;
 
-        // Fire-and-forget (no async void): an await on a dispatcher that is shutting down would throw unobserved.
-        _vantageDisabler.OnRefreshed += (_, e) => Dispatcher.InvokeAsync(() =>
-        {
-            _vantageIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        });
-
-        _legionSpaceDisabler.OnRefreshed += (_, e) => Dispatcher.InvokeAsync(() =>
-        {
-            _legionSpaceIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        });
-
-        _legionZoneDisabler.OnRefreshed += (_, e) => Dispatcher.InvokeAsync(() =>
-        {
-            _legionZoneIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        });
-
-        _fnKeysDisabler.OnRefreshed += (_, e) => Dispatcher.InvokeAsync(() =>
-        {
-            _fnKeysIndicator.Visibility = e.Status == SoftwareStatus.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        });
+        _vantageDisabler.OnRefreshed += VantageDisabler_OnRefreshed;
+        _legionSpaceDisabler.OnRefreshed += LegionSpaceDisabler_OnRefreshed;
+        _legionZoneDisabler.OnRefreshed += LegionZoneDisabler_OnRefreshed;
+        _fnKeysDisabler.OnRefreshed += FnKeysDisabler_OnRefreshed;
 
         Task.Run(async () =>
         {
-            _ = await _vantageDisabler.GetStatusAsync().ConfigureAwait(false);
-            _ = await _legionSpaceDisabler.GetStatusAsync().ConfigureAwait(false);
-            _ = await _legionZoneDisabler.GetStatusAsync().ConfigureAwait(false);
-            _ = await _fnKeysDisabler.GetStatusAsync().ConfigureAwait(false);
+            try
+            {
+                _ = await _vantageDisabler.GetStatusAsync().ConfigureAwait(false);
+                _ = await _legionSpaceDisabler.GetStatusAsync().ConfigureAwait(false);
+                _ = await _legionZoneDisabler.GetStatusAsync().ConfigureAwait(false);
+                _ = await _fnKeysDisabler.GetStatusAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Log.Instance.Trace($"Failed to refresh conflicting software indicators.", ex);
+            }
         });
     }
 
-    public void CheckForUpdates(bool manualCheck = false)
+    public void CheckForUpdates(bool manualCheck = false) => _ = CheckForUpdatesAsync(manualCheck);
+
+    private async Task CheckForUpdatesAsync(bool manualCheck)
     {
-        UpdateSettings _updateSettings = IoCContainer.Resolve<UpdateSettings>();
-        if (_updateSettings.Store.UpdateCheckFrequency != UpdateCheckFrequency.Never || manualCheck)
+        try
         {
-            Task.Run(() => _updateChecker.CheckAsync(manualCheck))
-                        .ContinueWith(async updatesAvailable =>
-                        {
-                            var result = updatesAvailable.Result;
-                            if (result is null)
-                            {
-                                _updateIndicator.Visibility = Visibility.Collapsed;
+            var updateSettings = IoCContainer.Resolve<UpdateSettings>();
+            if (updateSettings.Store.UpdateCheckFrequency == UpdateCheckFrequency.Never && !manualCheck)
+                return;
 
-                                if (manualCheck && IsVisibleToUser)
-                                {
-                                    switch (_updateChecker.Status)
-                                    {
-                                        case UpdateCheckStatus.Success:
-                                            await SnackbarHelper.ShowAsync(Resource.MainWindow_CheckForUpdates_Success_Title);
-                                            break;
-                                        case UpdateCheckStatus.RateLimitReached:
-                                            await SnackbarHelper.ShowAsync(Resource.MainWindow_CheckForUpdates_Error_Title, Resource.MainWindow_CheckForUpdates_Error_ReachedRateLimit_Message, SnackbarType.Error);
-                                            break;
-                                        case UpdateCheckStatus.Error:
-                                            await SnackbarHelper.ShowAsync(Resource.MainWindow_CheckForUpdates_Error_Title, Resource.MainWindow_CheckForUpdates_Error_Unknown_Message, SnackbarType.Error);
-                                            break;
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                var versionNumber = result.ToString();
+            var result = await Task.Run(() => _updateChecker.CheckAsync(manualCheck));
+            if (result is null)
+            {
+                _updateIndicator.Visibility = Visibility.Collapsed;
 
-                                _updateIndicatorText.Text =
-                                    string.Format(Resource.MainWindow_UpdateAvailableWithVersion, versionNumber);
-                                _updateIndicator.Visibility = Visibility.Visible;
+                if (manualCheck && IsVisibleToUser)
+                {
+                    switch (_updateChecker.Status)
+                    {
+                        case UpdateCheckStatus.Success:
+                            await SnackbarHelper.ShowAsync(Resource.MainWindow_CheckForUpdates_Success_Title);
+                            break;
+                        case UpdateCheckStatus.RateLimitReached:
+                            await SnackbarHelper.ShowAsync(Resource.MainWindow_CheckForUpdates_Error_Title, Resource.MainWindow_CheckForUpdates_Error_ReachedRateLimit_Message, SnackbarType.Error);
+                            break;
+                        case UpdateCheckStatus.Error:
+                            await SnackbarHelper.ShowAsync(Resource.MainWindow_CheckForUpdates_Error_Title, Resource.MainWindow_CheckForUpdates_Error_Unknown_Message, SnackbarType.Error);
+                            break;
+                    }
+                }
+            }
+            else
+            {
+                var versionNumber = result.ToString();
 
-                                if (!IsVisibleToUser)
-                                    MessagingCenter.Publish(new NotificationMessage(NotificationType.UpdateAvailable, versionNumber));
-                            }
-                        }, TaskScheduler.FromCurrentSynchronizationContext());
+                _updateIndicatorText.Text =
+                    string.Format(Resource.MainWindow_UpdateAvailableWithVersion, versionNumber);
+                _updateIndicator.Visibility = Visibility.Visible;
+
+                if (!IsVisibleToUser)
+                    MessagingCenter.Publish(new NotificationMessage(NotificationType.UpdateAvailable, versionNumber));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"Failed to check for updates.", ex);
         }
     }
 
@@ -740,11 +779,6 @@ public partial class MainWindow
             SnackbarHelper.Show(Resource.Warning, ex.Message, SnackbarType.Error);
             Log.Instance.Trace($"Exception occured when executing SetBackgroundImage().", ex);
         }
-    }
-
-    private void NavigationStore_Navigated(INavigation sender, RoutedNavigationEventArgs e)
-    {
-        SetVisual();
     }
 
     private void SoftwareIndicator_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -79,22 +79,12 @@ public class IpcServer(
         {
             using var windowsIdentity = WindowsIdentity.GetCurrent();
             var identity = windowsIdentity.User ?? throw new InvalidOperationException("Current user SID is unavailable.");
-            var security = new PipeSecurity();
-            security.SetAccessRuleProtection(true, false);
-            security.AddAccessRule(new(identity, PipeAccessRights.ReadWrite, AccessControlType.Allow));
 
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    await using var pipe = NamedPipeServerStreamAcl.Create(LenovoLegionToolkit.CLI.Lib.Constants.PIPE_NAME,
-                        PipeDirection.InOut,
-                        1,
-                        PipeTransmissionMode.Message,
-                        PipeOptions.Asynchronous,
-                        0,
-                        0,
-                        security);
+                    await using var pipe = IpcPipeSecurity.CreateServerStream(LenovoLegionToolkit.CLI.Lib.Constants.PIPE_NAME, identity);
 
                     using var closeOnStop = token.Register(() => pipe.Dispose());
                     await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);

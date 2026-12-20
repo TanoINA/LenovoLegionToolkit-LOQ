@@ -113,6 +113,20 @@ public sealed class DgpuAwakeManager : IAsyncDisposable, IDisposable
         }
     }
 
+    public static bool ShouldKeepAwake(bool keepDgpuAwakeSetting, HybridModeState hybridState, PowerAdapterStatus acStatus)
+    {
+        if (!keepDgpuAwakeSetting)
+            return false;
+
+        if (hybridState is HybridModeState.OnIGPUOnly or HybridModeState.UMA)
+            return false;
+
+        if (hybridState == HybridModeState.OnAuto && acStatus != PowerAdapterStatus.Connected)
+            return false;
+
+        return true;
+    }
+
     public async Task UpdateStateAsync()
     {
         if (_isDisposed) return;
@@ -123,19 +137,11 @@ public sealed class DgpuAwakeManager : IAsyncDisposable, IDisposable
         {
             var hybridModeFeature = IoCContainer.Resolve<HybridModeFeature>();
             var state = await hybridModeFeature.GetStateAsync().ConfigureAwait(false);
+            var acStatus = state == HybridModeState.OnAuto
+                ? await Power.IsPowerAdapterConnectedAsync().ConfigureAwait(false)
+                : PowerAdapterStatus.Connected;
 
-            if (state is HybridModeState.OnIGPUOnly or HybridModeState.UMA)
-            {
-                keepAwake = false;
-            }
-            else if (state == HybridModeState.OnAuto)
-            {
-                var acStatus = await Power.IsPowerAdapterConnectedAsync().ConfigureAwait(false);
-                if (acStatus != PowerAdapterStatus.Connected)
-                {
-                    keepAwake = false;
-                }
-            }
+            keepAwake = ShouldKeepAwake(keepAwake, state, acStatus);
         }
 
         if (keepAwake)

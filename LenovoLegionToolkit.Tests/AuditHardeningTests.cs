@@ -1,0 +1,103 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using LenovoLegionToolkit.CLI.Lib;
+using LenovoLegionToolkit.Lib;
+using LenovoLegionToolkit.Lib.Controllers;
+using LenovoLegionToolkit.Lib.Controllers.Sensors;
+using LenovoLegionToolkit.Lib.Listeners;
+using LenovoLegionToolkit.Lib.Settings;
+using LenovoLegionToolkit.Lib.System;
+
+namespace LenovoLegionToolkit.Tests;
+
+[TestClass]
+public class AuditHardeningTests
+{
+    [TestMethod]
+    public async Task IpcPipeSecurity_AppliesMediumIntegrityLabelAndAllowsSameUserRoundTrip()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        Assert.IsNotNull(identity.User);
+
+        var pipeName = $"LLT-Test-Pipe-{Guid.NewGuid():N}";
+        await using var server = IpcPipeSecurity.CreateServerStream(pipeName, identity.User);
+
+        var kernelSddl = IpcPipeSecurity.ReadKernelSddl(server.SafePipeHandle);
+        StringAssert.Contains(kernelSddl, identity.User.Value);
+        StringAssert.Contains(kernelSddl, IpcPipeSecurity.MediumIntegrityLabelSddl);
+        Assert.IsFalse(kernelSddl.Contains("WD", StringComparison.Ordinal), "Pipe DACL must not grant access to Everyone (WD).");
+        Assert.IsFalse(kernelSddl.Contains("BU", StringComparison.Ordinal), "Pipe DACL must not grant access to Builtin Users (BU).");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var acceptTask = server.WaitForConnectionAsync(cts.Token);
+
+        await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(cts.Token);
+        await acceptTask;
+
+        Assert.IsTrue(server.IsConnected);
+        Assert.IsTrue(client.IsConnected);
+    }
+
+    [TestMethod]
+    [DataRow(false, HybridModeState.On, PowerAdapterStatus.Connected, false)]
+    [DataRow(true, HybridModeState.OnIGPUOnly, PowerAdapterStatus.Connected, false)]
+    [DataRow(true, HybridModeState.UMA, PowerAdapterStatus.Connected, false)]
+    [DataRow(true, HybridModeState.OnAuto, PowerAdapterStatus.Disconnected, false)]
+    [DataRow(true, HybridModeState.OnAuto, PowerAdapterStatus.Connected, true)]
+    [DataRow(true, HybridModeState.On, PowerAdapterStatus.Disconnected, true)]
+    [DataRow(true, HybridModeState.Off, PowerAdapterStatus.Disconnected, true)]
+    public void DgpuAwakeManager_ShouldKeepAwake_EnforcesHybridAndPowerPolicy(
+        bool settingEnabled,
+        HybridModeState hybridState,
+        PowerAdapterStatus acStatus,
+        bool expected)
+    {
+        Assert.AreEqual(expected, DgpuAwakeManager.ShouldKeepAwake(settingEnabled, hybridState, acStatus));
+    }
+
+    [TestMethod]
+    public async Task DgpuAwakeManager_DisposeAsyncIsIdempotentAndBlocksPostDisposePulse()
+    {
+        var settings = new ApplicationSettings();
+        settings.Store.KeepDgpuAwake = false;
+        using var listener = new PowerStateListener(null!, null!, null!, null!);
+
+        var manager = new DgpuAwakeManager(settings, listener);
+        await manager.DisposeAsync();
+        await manager.DisposeAsync();
+
+        manager.CancelPulse();
+        await manager.PulseDgpuAsync(TimeSpan.FromSeconds(1));
+    }
+
+    [TestMethod]
+    public async Task FpsSensorController_RapidStartStopDispose_DoesNotThrow()
+    {
+        using var controller = new FpsSensorController();
+        controller.InitializeBlacklist();
+
+        for (var i = 0; i < 10; i++)
+        {
+            await controller.StartMonitoringAsync();
+            controller.StopMonitoring();
+        }
+
+        controller.Dispose();
+        controller.StopMonitoring();
+    }
+
+    [TestMethod]
+    public async Task GPUController_StopAndDispose_AreIdempotent()
+    {
+        var controller = new GPUController();
+
+        await controller.StopAsync();
+        controller.Dispose();
+        controller.Dispose();
+
+        Assert.IsFalse(controller.IsStarted);
+    }
+}
