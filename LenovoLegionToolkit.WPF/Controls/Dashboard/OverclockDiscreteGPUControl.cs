@@ -99,11 +99,18 @@ public class OverclockDiscreteGPUControl : AbstractRefreshingControl
 
     private async void NativeWindowsMessageListener_Changed(object? sender, NativeWindowsMessageListener.ChangedEventArgs e)
     {
-        if (e.Message != NativeWindowsMessage.DisplayDeviceChanged)
-            return;
+        try
+        {
+            if (e.Message != NativeWindowsMessage.DisplayDeviceChanged)
+                return;
 
-        Visibility = Visibility.Visible;
-        await RefreshAsync();
+            Visibility = Visibility.Visible;
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"OverclockDiscreteGPUControl: unhandled exception in NativeWindowsMessageListener_Changed.", ex);
+        }
     }
 
     private void Controller_Changed(object? sender, EventArgs e) => Dispatcher.Invoke(async () =>
@@ -133,7 +140,17 @@ public class OverclockDiscreteGPUControl : AbstractRefreshingControl
     private void ConfigButton_Click(object sender, RoutedEventArgs e)
     {
         var window = new OverclockDiscreteGPUSettingsWindow { Owner = Window.GetWindow(this) };
-        window.Closed += async (_, _) => await RefreshAsync();
+        window.Closed += async (_, _) =>
+        {
+            try
+            {
+                await RefreshAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.Instance.Trace($"OverclockDiscreteGPUControl: unhandled exception in Closed.", ex);
+            }
+        };
         window.ShowDialog();
     }
 }

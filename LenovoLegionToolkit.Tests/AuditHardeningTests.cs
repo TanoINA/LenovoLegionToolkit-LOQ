@@ -8,6 +8,7 @@ using LenovoLegionToolkit.Lib.Controllers;
 using LenovoLegionToolkit.Lib.Controllers.GodMode;
 using LenovoLegionToolkit.Lib.Controllers.Sensors;
 using LenovoLegionToolkit.Lib.Listeners;
+using LenovoLegionToolkit.Lib.PackageDownloader;
 using LenovoLegionToolkit.Lib.Settings;
 using LenovoLegionToolkit.Lib.System;
 
@@ -109,5 +110,37 @@ public class AuditHardeningTests
         Assert.IsNotNull(method, "GodModeController.ApplyFanTableAsync() is required by the CustomFanCurve plugin.");
         Assert.IsTrue(method.IsPublic);
         Assert.AreEqual(typeof(Task), method.ReturnType);
+    }
+
+    [TestMethod]
+    [DataRow("BIOS Update", "n123456.exe", "BIOS Update - n123456.exe")]
+    [DataRow("BIOS: Update", @"..\..\Windows\System32\evil.exe", "BIOS_ Update - evil.exe")]
+    [DataRow("Driver", "sub/dir/setup.exe", "Driver - setup.exe")]
+    [DataRow("Empty", "   ", "Empty - package")]
+    public void AbstractPackageDownloader_BuildSafeDestinationPath_StaysInsideLocation(
+        string title,
+        string fileName,
+        string expectedFileName)
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "LLT-PackageDownloader-Test");
+        var normalizedBaseDir = Path.GetFullPath(baseDir) + Path.DirectorySeparatorChar;
+
+        var result = AbstractPackageDownloader.BuildSafeDestinationPath(baseDir, title, fileName);
+
+        StringAssert.StartsWith(result, normalizedBaseDir);
+        Assert.AreEqual(expectedFileName, Path.GetFileName(result));
+        Assert.AreEqual(Path.GetFullPath(baseDir), Path.GetDirectoryName(result));
+    }
+
+    [TestMethod]
+    [DataRow("ABCDEF0123456789\r\n", "ABCDEF0123456789")]
+    [DataRow("  abcdef0123456789  package.exe\n", "abcdef0123456789")]
+    [DataRow("abcdef0123456789 *package.exe", "abcdef0123456789")]
+    [DataRow("", "")]
+    [DataRow("   \r\n", "")]
+    [DataRow(null, "")]
+    public void AbstractPackageDownloader_ExtractSha256Hash_ParsesExpectedToken(string? input, string expected)
+    {
+        Assert.AreEqual(expected, AbstractPackageDownloader.ExtractSha256Hash(input));
     }
 }

@@ -22,9 +22,8 @@ namespace LenovoLegionToolkit.WPF.Windows.Automation;
 
 public partial class CreateAutomationPipelineWindow
 {
-    private readonly MachineInformation machineInformation = Compatibility.GetMachineInformationAsync().Result;
-
-    private readonly List<IAutomationPipelineTrigger> _triggers;
+    private readonly List<IAutomationPipelineTrigger> _triggers = [];
+    private bool _triggersLoaded;
 
     private readonly HashSet<Type> _existingTriggerTypes;
     private readonly Action<IAutomationPipelineTrigger> _createPipeline;
@@ -38,24 +37,7 @@ public partial class CreateAutomationPipelineWindow
         _existingTriggerTypes = existingTriggerTypes;
         _createPipeline = createPipeline;
 
-        var allTriggers = CreateTriggers();
-        var totalAvailableTriggers = allTriggers.Count;
-        _triggers = allTriggers.Where(IsTriggerSupported).ToList();
-
         InitializeComponent();
-
-        var triggerRegistry = IoCContainer.Resolve<IAutomationTriggerRegistry>();
-        totalAvailableTriggers += triggerRegistry.Triggers.Count;
-
-        foreach (var extInfo in triggerRegistry.Triggers)
-        {
-            if (extInfo.Factory() is IAutomationPipelineTrigger trigger)
-            {
-                _triggers.Add(trigger);
-            }
-        }
-
-        _countsTextBlock.Text = string.Format(Resource.Automation_SupportedAvailableCount, _triggers.Count, totalAvailableTriggers);
 
         IsVisibleChanged += CreateAutomationPipelineWindow_IsVisibleChanged;
         _logicComboBox.SelectionChanged += (_, _) => Refresh();
@@ -98,7 +80,7 @@ public partial class CreateAutomationPipelineWindow
         new OnResumeAutomationPipelineTrigger()
     ];
 
-    private bool IsTriggerSupported(IAutomationPipelineTrigger trigger) => trigger switch
+    private static bool IsTriggerSupported(IAutomationPipelineTrigger trigger, MachineInformation machineInformation) => trigger switch
     {
         PowerModeAutomationPipelineTrigger or GodModePresetChangedAutomationPipelineTrigger
             => !machineInformation.Properties.SupportsITSMode,
@@ -113,10 +95,41 @@ public partial class CreateAutomationPipelineWindow
         _ => true,
     };
 
-    private void CreateAutomationPipelineWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private async void CreateAutomationPipelineWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (IsVisible)
+        if (!IsVisible)
+            return;
+
+        try
+        {
+            if (!_triggersLoaded)
+            {
+                var machineInformation = await Compatibility.GetMachineInformationAsync();
+                var allTriggers = CreateTriggers();
+                var totalAvailableTriggers = allTriggers.Count;
+
+                _triggers.Clear();
+                _triggers.AddRange(allTriggers.Where(t => IsTriggerSupported(t, machineInformation)));
+
+                var triggerRegistry = IoCContainer.Resolve<IAutomationTriggerRegistry>();
+                totalAvailableTriggers += triggerRegistry.Triggers.Count;
+
+                foreach (var extInfo in triggerRegistry.Triggers)
+                {
+                    if (extInfo.Factory() is IAutomationPipelineTrigger trigger)
+                        _triggers.Add(trigger);
+                }
+
+                _countsTextBlock.Text = string.Format(Resource.Automation_SupportedAvailableCount, _triggers.Count, totalAvailableTriggers);
+                _triggersLoaded = true;
+            }
+
             Refresh();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"Failed to load automation triggers.", ex);
+        }
     }
 
     private void CreateButton_Click(object sender, RoutedEventArgs e)

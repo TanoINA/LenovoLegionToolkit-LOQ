@@ -67,7 +67,7 @@ public class PowerModeControl : AbstractComboBoxFeatureCardControl<PowerModeStat
         {
             await _throttleDispatcher.DispatchAsync(async () =>
             {
-                await Dispatcher.InvokeAsync(async () =>
+                await await Dispatcher.InvokeAsync(async () =>
                 {
                     if (IsLoaded && IsVisible)
                         await RefreshAsync();
@@ -86,7 +86,7 @@ public class PowerModeControl : AbstractComboBoxFeatureCardControl<PowerModeStat
         {
             await _throttleDispatcher.DispatchAsync(async () =>
             {
-                await Dispatcher.InvokeAsync(async () =>
+                await await Dispatcher.InvokeAsync(async () =>
                 {
                     if (IsLoaded && IsVisible)
                         await RefreshAsync();

@@ -31,8 +31,7 @@ public abstract class AbstractPackageDownloader(HttpClientFactory httpClientFact
 
             await TryValidateChecksum(package, tempPath, httpClient, token).ConfigureAwait(false);
 
-            var filename = SanitizeFileName(package.Title) + " - " + package.FileName;
-            var finalPath = Path.Combine(location, filename);
+            var finalPath = BuildSafeDestinationPath(location, package.Title, package.FileName);
 
             File.Move(tempPath, finalPath, true);
 
@@ -59,7 +58,8 @@ public abstract class AbstractPackageDownloader(HttpClientFactory httpClientFact
         var fileSha256Bytes = await managedSha256.ComputeHashAsync(fileStream, token).ConfigureAwait(false);
         var fileSha256 = fileSha256Bytes.Aggregate(string.Empty, (current, b) => current + b.ToString("X2"));
 
-        if (!string.IsNullOrEmpty(package.FileCrc) && fileSha256.Equals(package.FileCrc, StringComparison.InvariantCultureIgnoreCase))
+        var expectedCrc = ExtractSha256Hash(package.FileCrc);
+        if (!string.IsNullOrEmpty(expectedCrc) && fileSha256.Equals(expectedCrc, StringComparison.InvariantCultureIgnoreCase))
         {
             Log.Instance.Trace($"Package file checksum match. [fileName={package.FileName}, fileLocation={package.FileLocation}, fileCrc={package.FileCrc}]");
             return;
@@ -68,7 +68,8 @@ public abstract class AbstractPackageDownloader(HttpClientFactory httpClientFact
         try
         {
             var externalSha256 = await httpClient.GetStringAsync($"{package.FileLocation}.sha256", token).ConfigureAwait(false);
-            if (fileSha256.Equals(externalSha256, StringComparison.InvariantCultureIgnoreCase))
+            var expectedExternalSha256 = ExtractSha256Hash(externalSha256);
+            if (!string.IsNullOrEmpty(expectedExternalSha256) && fileSha256.Equals(expectedExternalSha256, StringComparison.InvariantCultureIgnoreCase))
             {
                 Log.Instance.Trace($"External file checksum match. [fileName={package.FileName}, fileLocation={package.FileLocation}, fileCrc={package.FileCrc}]");
                 return;
@@ -82,6 +83,36 @@ public abstract class AbstractPackageDownloader(HttpClientFactory httpClientFact
         Log.Instance.Trace($"File checksum mismatch. [fileName={package.FileName}, fileLocation={package.FileLocation}]");
 
         throw new InvalidDataException("File checksum mismatch");
+    }
+
+    public static string BuildSafeDestinationPath(string location, string title, string fileName)
+    {
+        var leafName = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(leafName))
+            leafName = "package";
+
+        var sanitizedTitle = SanitizeFileName(title ?? string.Empty);
+        var sanitizedLeafName = SanitizeFileName(leafName);
+        var combinedName = $"{sanitizedTitle} - {sanitizedLeafName}";
+
+        var fullLocation = Path.GetFullPath(location);
+        var normalizedLocation = fullLocation.EndsWith(Path.DirectorySeparatorChar) || fullLocation.EndsWith(Path.AltDirectorySeparatorChar)
+            ? fullLocation
+            : fullLocation + Path.DirectorySeparatorChar;
+        var finalPath = Path.GetFullPath(Path.Combine(fullLocation, combinedName));
+
+        if (!finalPath.StartsWith(normalizedLocation, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid package file name");
+
+        return finalPath;
+    }
+
+    public static string ExtractSha256Hash(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return string.Empty;
+
+        return content.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
     }
 
     private static string SanitizeFileName(string name)

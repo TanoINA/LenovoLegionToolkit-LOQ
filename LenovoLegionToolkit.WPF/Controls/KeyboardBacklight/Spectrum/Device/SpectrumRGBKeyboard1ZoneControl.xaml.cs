@@ -9,6 +9,7 @@ using LenovoLegionToolkit.Lib.Extensions;
 using LenovoLegionToolkit.Lib.Messaging;
 using LenovoLegionToolkit.Lib.Messaging.Messages;
 using LenovoLegionToolkit.Lib.SoftwareDisabler;
+using LenovoLegionToolkit.Lib.Utils;
 using LenovoLegionToolkit.WPF.Extensions;
 using Wpf.Ui.Common;
 using Wpf.Ui.Controls;
@@ -31,7 +32,10 @@ public partial class SpectrumRGBKeyboard1ZoneControl
     public SpectrumRGBKeyboard1ZoneControl()
     {
         InitializeComponent();
+    }
 
+    protected override void OnFinishedLoading()
+    {
         MessagingCenter.Subscribe<SpectrumBacklightChangedMessage>(this, () => Dispatcher.InvokeTask(async () =>
         {
             if (!IsVisible)
@@ -39,6 +43,11 @@ public partial class SpectrumRGBKeyboard1ZoneControl
 
             await RefreshAsync();
         }));
+    }
+
+    protected override void OnFinishedUnloading()
+    {
+        MessagingCenter.Unsubscribe(this);
     }
 
     private void UpdateApplyButtonState()
@@ -54,20 +63,34 @@ public partial class SpectrumRGBKeyboard1ZoneControl
 
     private async void PresetButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button presetButton || presetButton.Appearance == ControlAppearance.Primary)
-            return;
+        try
+        {
+            if (sender is not Button presetButton || presetButton.Appearance == ControlAppearance.Primary)
+                return;
 
-        ClearPendingChanges();
+            ClearPendingChanges();
 
-        var selectedPreset = Convert.ToInt32(presetButton.Tag);
-        await _controller.SetProfileAsync(selectedPreset);
+            var selectedPreset = Convert.ToInt32(presetButton.Tag);
+            await _controller.SetProfileAsync(selectedPreset);
 
-        await RefreshAsync();
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"SpectrumRGBKeyboard1ZoneControl: unhandled exception in PresetButton_Click.", ex);
+        }
     }
 
     private async void ApplyButton_Click(object sender, RoutedEventArgs e)
     {
-        await CommitChangesAsync();
+        try
+        {
+            await CommitChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"SpectrumRGBKeyboard1ZoneControl: unhandled exception in ApplyButton_Click.", ex);
+        }
     }
 
     private async Task CommitChangesAsync()
@@ -210,8 +233,6 @@ public partial class SpectrumRGBKeyboard1ZoneControl
 
         UpdateApplyButtonState();
     }
-
-    protected override void OnFinishedLoading() { }
 
     private async Task SaveState()
     {

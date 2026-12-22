@@ -59,8 +59,6 @@ public class RefreshRateControl : AbstractRefreshingControl
         _cardExpander.Margin = new(0, 0, 0, 8);
 
         Content = _cardExpander;
-
-        _listener.Changed += Listener_Changed;
     }
 
     protected override async Task OnRefreshAsync()
@@ -96,6 +94,7 @@ public class RefreshRateControl : AbstractRefreshingControl
 
     protected override void OnFinishedLoading()
     {
+        _listener.Changed += Listener_Changed;
         MessagingCenter.Subscribe<FeatureStateMessage<RefreshRate>>(this, () => Dispatcher.InvokeTask(async () =>
         {
             if (!IsVisible)
@@ -105,6 +104,12 @@ public class RefreshRateControl : AbstractRefreshingControl
 
             await RefreshAsync();
         }));
+    }
+
+    protected override void OnFinishedUnloading()
+    {
+        _listener.Changed -= Listener_Changed;
+        MessagingCenter.Unsubscribe(this);
     }
 
     private async void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -157,7 +162,14 @@ public class RefreshRateControl : AbstractRefreshingControl
 
         if (applied || exceptionOccurred)
         {
-            await RefreshAsync();
+            try
+            {
+                await RefreshAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.Instance.Trace($"Failed to refresh refresh rate control after selection change. [feature={GetType().Name}]", ex);
+            }
         }
     }
 
@@ -210,7 +222,14 @@ public class RefreshRateControl : AbstractRefreshingControl
 
         if (applied || exceptionOccurred)
         {
-            await RefreshAsync();
+            try
+            {
+                await RefreshAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.Instance.Trace($"Failed to refresh refresh rate control after toggle. [feature={GetType().Name}]", ex);
+            }
         }
     }
 

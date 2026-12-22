@@ -44,9 +44,16 @@ public partial class WindowsPowerModesWindow
 
     private async void PowerModesWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (IsVisible)
+        if (!IsVisible)
+            return;
+
+        try
         {
             await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"WindowsPowerModesWindow: unhandled exception in IsVisibleChanged.", ex);
         }
     }
 
@@ -54,75 +61,81 @@ public partial class WindowsPowerModesWindow
     {
         _loader.IsLoading = true;
 
-        var loadingTask = Task.Delay(500);
-
-        _tabControl.Items.Clear();
-
-        var compatibility = await Compatibility.GetMachineInformationAsync();
-        _isNonGaming = compatibility.Properties.GodModePlatform == GodModePlatform.NonGaming;
-        _godModeItsMode = _isNonGaming ? await _itsModeFeature.GetStateAsync() : ITSMode.None;
-
-        var powerModes = Enum.GetValues<WindowsPowerMode>();
-
-        var isPowerModeSupported = await _powerModeFeature.IsSupportedAsync();
-        if (isPowerModeSupported)
+        try
         {
-            var allStates = await _powerModeFeature.GetAllStatesAsync();
+            var loadingTask = Task.Delay(500);
 
-            foreach (var state in allStates)
+            _tabControl.Items.Clear();
+
+            var compatibility = await Compatibility.GetMachineInformationAsync();
+            _isNonGaming = compatibility.Properties.GodModePlatform == GodModePlatform.NonGaming;
+            _godModeItsMode = _isNonGaming ? await _itsModeFeature.GetStateAsync() : ITSMode.None;
+
+            var powerModes = Enum.GetValues<WindowsPowerMode>();
+
+            var isPowerModeSupported = await _powerModeFeature.IsSupportedAsync();
+            if (isPowerModeSupported)
             {
-                if (state == PowerModeState.GodMode)
+                var allStates = await _powerModeFeature.GetAllStatesAsync();
+
+                foreach (var state in allStates)
                 {
-                    await BuildGodModeTabAsync(powerModes);
+                    if (state == PowerModeState.GodMode)
+                    {
+                        await BuildGodModeTabAsync(powerModes);
+                    }
+                    else
+                    {
+                        BuildModeTab(powerModes, state, state.GetDisplayName(), (mode, isAc) => WindowsPowerModeAcDcChangedAsync(mode, state, isAc));
+                    }
                 }
-                else
+
+                var currentState = await _powerModeFeature.GetStateAsync();
+                var activeTab = _tabControl.Items.Cast<TabItem>().FirstOrDefault(t => t.Tag is PowerModeState state && state == currentState);
+                if (activeTab != null)
                 {
-                    BuildModeTab(powerModes, state, state.GetDisplayName(), (mode, isAc) => WindowsPowerModeAcDcChangedAsync(mode, state, isAc));
+                    _tabControl.SelectedItem = activeTab;
+                }
+                else if (_tabControl.Items.Count > 0)
+                {
+                    _tabControl.SelectedIndex = 0;
+                }
+            }
+            else
+            {
+                var isITSModeSupported = await _itsModeFeature.IsSupportedAsync();
+                if (isITSModeSupported)
+                {
+                    var itsModes = await _itsModeFeature.GetAllStatesAsync();
+                    foreach (var itsMode in itsModes.Where(m => m != ITSMode.None))
+                    {
+                        BuildITSModeTab(powerModes, itsMode);
+                    }
+
+                    if (_isNonGaming)
+                    {
+                        await BuildGodModeTabAsync(powerModes);
+                    }
+                }
+
+                var currentState = await _itsModeFeature.GetStateAsync();
+                var activeTab = _tabControl.Items.Cast<TabItem>().FirstOrDefault(t => t.Tag is ITSMode mode && mode == currentState);
+                if (activeTab != null)
+                {
+                    _tabControl.SelectedItem = activeTab;
+                }
+                else if (_tabControl.Items.Count > 0)
+                {
+                    _tabControl.SelectedIndex = 0;
                 }
             }
 
-            var currentState = await _powerModeFeature.GetStateAsync();
-            var activeTab = _tabControl.Items.Cast<TabItem>().FirstOrDefault(t => t.Tag is PowerModeState state && state == currentState);
-            if (activeTab != null)
-            {
-                _tabControl.SelectedItem = activeTab;
-            }
-            else if (_tabControl.Items.Count > 0)
-            {
-                _tabControl.SelectedIndex = 0;
-            }
+            await loadingTask;
         }
-        else
+        finally
         {
-            var isITSModeSupported = await _itsModeFeature.IsSupportedAsync();
-            if (isITSModeSupported)
-            {
-                var itsModes = await _itsModeFeature.GetAllStatesAsync();
-                foreach (var itsMode in itsModes.Where(m => m != ITSMode.None))
-                {
-                    BuildITSModeTab(powerModes, itsMode);
-                }
-
-                if (_isNonGaming)
-                {
-                    await BuildGodModeTabAsync(powerModes);
-                }
-            }
-
-            var currentState = await _itsModeFeature.GetStateAsync();
-            var activeTab = _tabControl.Items.Cast<TabItem>().FirstOrDefault(t => t.Tag is ITSMode mode && mode == currentState);
-            if (activeTab != null)
-            {
-                _tabControl.SelectedItem = activeTab;
-            }
-            else if (_tabControl.Items.Count > 0)
-            {
-                _tabControl.SelectedIndex = 0;
-            }
+            _loader.IsLoading = false;
         }
-
-        await loadingTask;
-        _loader.IsLoading = false;
     }
 
     private void BuildModeTab(WindowsPowerMode[] powerModes, PowerModeState powerModeState, string title,

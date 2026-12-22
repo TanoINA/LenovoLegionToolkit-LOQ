@@ -71,7 +71,7 @@ public class ITSModeControl : AbstractComboBoxFeatureCardControl<ITSMode>
     {
         try
         {
-            await Dispatcher.InvokeAsync(async () =>
+            await await Dispatcher.InvokeAsync(async () =>
             {
                 if (IsLoaded && IsVisible)
                     await RefreshAsync();

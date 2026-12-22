@@ -96,17 +96,24 @@ public partial class SpectrumKeyboardBacklightControl
     private async void SpectrumKeyboardBacklightControl_IsVisibleChanged(object sender,
         DependencyPropertyChangedEventArgs e)
     {
-        await this.InvokeIfRequired(async () =>
+        try
         {
-            if (!IsLoaded || Application.Current == null)
-                return;
+            await this.InvokeIfRequired(async () =>
+            {
+                if (!IsLoaded || Application.Current == null)
+                    return;
 
-            if (IsVisible)
-                return;
+                if (IsVisible)
+                    return;
 
-            await StopAnimationAsync();
-            await _effects.InvokeIfRequired(() => _effects.Children.Clear());
-        });
+                await StopAnimationAsync();
+                await _effects.InvokeIfRequired(() => _effects.Children.Clear());
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"SpectrumKeyboardBacklightControl: unhandled exception in IsVisibleChanged.", ex);
+        }
     }
 
     private void SpectrumKeyboardBacklightControl_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -170,7 +177,7 @@ public partial class SpectrumKeyboardBacklightControl
         {
             await _changeBrightnessDispatcher.DispatchAsync(async () =>
             {
-                await Dispatcher.InvokeAsync(async () =>
+                await await Dispatcher.InvokeAsync(async () =>
                 {
                     var value = (int)_brightnessSlider.Value;
                     if (await _controller.GetBrightnessAsync() != value)

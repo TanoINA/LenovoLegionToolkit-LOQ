@@ -230,11 +230,18 @@ public class GPUOverclockController
 
     private async void NativeWindowsMessageListenerOnChanged(object? sender, NativeWindowsMessageListener.ChangedEventArgs e)
     {
-        if (e.Message is not NativeWindowsMessage.DisplayDeviceChanged and not NativeWindowsMessage.MonitorOn)
-            return;
+        try
+        {
+            if (e.Message is not NativeWindowsMessage.DisplayDeviceChanged and not NativeWindowsMessage.MonitorOn)
+                return;
 
-        if (await IsSupportedAsync().ConfigureAwait(false))
-            await ApplyStateAsync().ConfigureAwait(false);
+            if (await IsSupportedAsync().ConfigureAwait(false))
+                await ApplyStateAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Instance.Trace($"Failed to apply GPU overclock state on display event.", ex);
+        }
     }
 
     private const int FallbackMinCoreDeltaMhz = -500;

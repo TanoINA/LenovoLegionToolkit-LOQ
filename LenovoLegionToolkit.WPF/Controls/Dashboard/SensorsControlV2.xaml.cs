@@ -256,11 +256,15 @@ public partial class SensorsControlV2
 
     private void StopSensorUpdates()
     {
-        if (_sensorStartCts is not null)
+        var cts = _sensorStartCts;
+        _sensorStartCts = null;
+        if (cts is not null)
         {
-            _sensorStartCts.Cancel();
-            _sensorStartCts.Dispose();
-            _sensorStartCts = null;
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException) { }
         }
         _sensorSubscription?.Dispose();
         _sensorSubscription = null;
@@ -351,8 +355,12 @@ public partial class SensorsControlV2
                     await Task.Delay(TimeSpan.FromSeconds(attempt), token);
             }
 
+            if (token.IsCancellationRequested || !ReferenceEquals(_sensorStartCts, cts))
+                return;
+
             if (state is LibreHardwareMonitorInitialState.Initialized or LibreHardwareMonitorInitialState.Success)
             {
+                _sensorSubscription?.Dispose();
                 _sensorSubscription = _sensorsGroupControllers.Subscribe(interval, _activeSensorItems);
             }
 
@@ -374,8 +382,8 @@ public partial class SensorsControlV2
                 _sensorSubscription?.Dispose();
                 _sensorSubscription = null;
                 _sensorStartCts = null;
-                cts.Dispose();
             }
+            cts.Dispose();
         }
     }
 
