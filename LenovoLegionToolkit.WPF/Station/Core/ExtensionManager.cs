@@ -35,9 +35,16 @@ public sealed class ExtensionManager(ExtensionContextFactory contextFactory) : I
             }
         }
 
-        Log.Instance.Trace($"Starting extension discovery. PluginRoot={_pluginRoot}");
+        var bundledRoot = Path.Combine(AppContext.BaseDirectory, "Plugins");
+        var hasUserRoot = Directory.Exists(_pluginRoot);
+        var hasBundledRoot = Directory.Exists(bundledRoot) &&
+                             !string.Equals(Path.GetFullPath(bundledRoot).TrimEnd(Path.DirectorySeparatorChar),
+                                 Path.GetFullPath(_pluginRoot).TrimEnd(Path.DirectorySeparatorChar),
+                                 StringComparison.OrdinalIgnoreCase);
 
-        if (!Directory.Exists(_pluginRoot))
+        Log.Instance.Trace($"Starting extension discovery. PluginRoot={_pluginRoot}, BundledRoot={bundledRoot}");
+
+        if (!hasUserRoot && !hasBundledRoot)
         {
             Log.Instance.Trace($"Plugin directory not found: {_pluginRoot}");
             return;
@@ -49,32 +56,13 @@ public sealed class ExtensionManager(ExtensionContextFactory contextFactory) : I
         try
         {
             var dlls = new List<string>();
+            var seenFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            var depDir = Path.Combine(_pluginRoot, "Dependency");
-            if (Directory.Exists(depDir))
-            {
-                var depDlls = Directory.EnumerateFiles(depDir, "*.dll", SearchOption.TopDirectoryOnly).ToArray();
-                Log.Instance.Trace($"Discovered {depDlls.Length} plugin assembly file(s) in Dependency.");
-                dlls.AddRange(depDlls);
-            }
+            if (hasUserRoot)
+                DiscoverPluginDlls(_pluginRoot, dlls, seenFileNames);
 
-            var rootDlls = Directory.EnumerateFiles(_pluginRoot, "*.dll", SearchOption.TopDirectoryOnly).ToArray();
-            Log.Instance.Trace($"Discovered {rootDlls.Length} plugin assembly file(s) in root.");
-            dlls.AddRange(rootDlls);
-
-            foreach (var subDir in Directory.EnumerateDirectories(_pluginRoot))
-            {
-                var folderName = Path.GetFileName(subDir);
-                if (string.Equals(folderName, "Dependency", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var candidateDll = Path.Combine(subDir, $"{folderName}.dll");
-                if (File.Exists(candidateDll))
-                {
-                    Log.Instance.Trace($"Discovered nested plugin assembly file matching folder name: {candidateDll}");
-                    dlls.Add(candidateDll);
-                }
-            }
+            if (hasBundledRoot)
+                DiscoverPluginDlls(bundledRoot, dlls, seenFileNames);
 
             foreach (var dll in dlls)
             {
@@ -120,6 +108,43 @@ public sealed class ExtensionManager(ExtensionContextFactory contextFactory) : I
         Log.Instance.Trace($"Extension discovery completed. Loaded provider count: {_providers.Count}");
     }
 
+    private static void DiscoverPluginDlls(string rootDir, List<string> dlls, HashSet<string> seenFileNames)
+    {
+        var depDir = Path.Combine(rootDir, "Dependency");
+        if (Directory.Exists(depDir))
+        {
+            var depDlls = Directory.EnumerateFiles(depDir, "*.dll", SearchOption.TopDirectoryOnly).ToArray();
+            Log.Instance.Trace($"Discovered {depDlls.Length} plugin assembly file(s) in Dependency ({rootDir}).");
+            foreach (var dll in depDlls)
+            {
+                if (seenFileNames.Add(Path.GetFileName(dll)))
+                    dlls.Add(dll);
+            }
+        }
+
+        var rootDlls = Directory.EnumerateFiles(rootDir, "*.dll", SearchOption.TopDirectoryOnly).ToArray();
+        Log.Instance.Trace($"Discovered {rootDlls.Length} plugin assembly file(s) in root ({rootDir}).");
+        foreach (var dll in rootDlls)
+        {
+            if (seenFileNames.Add(Path.GetFileName(dll)))
+                dlls.Add(dll);
+        }
+
+        foreach (var subDir in Directory.EnumerateDirectories(rootDir))
+        {
+            var folderName = Path.GetFileName(subDir);
+            if (string.Equals(folderName, "Dependency", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var candidateDll = Path.Combine(subDir, $"{folderName}.dll");
+            if (File.Exists(candidateDll) && seenFileNames.Add(Path.GetFileName(candidateDll)))
+            {
+                Log.Instance.Trace($"Discovered nested plugin assembly file matching folder name: {candidateDll}");
+                dlls.Add(candidateDll);
+            }
+        }
+    }
+
     private Assembly? OnAssemblyResolve(object? sender, ResolveEventArgs args)
     {
         var requestedName = new AssemblyName(args.Name);
@@ -157,9 +182,11 @@ public sealed class ExtensionManager(ExtensionContextFactory contextFactory) : I
             }
         }
 
-        var depDir = Path.Combine(_pluginRoot, "Dependency");
-        if (Directory.Exists(depDir))
+        foreach (var depDir in new[] { Path.Combine(_pluginRoot, "Dependency"), Path.Combine(AppContext.BaseDirectory, "Plugins", "Dependency") })
         {
+            if (!Directory.Exists(depDir))
+                continue;
+
             var candidatePath = Path.Combine(depDir, $"{requestedName.Name}.dll");
             if (File.Exists(candidatePath))
             {

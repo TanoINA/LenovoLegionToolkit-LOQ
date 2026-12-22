@@ -5,6 +5,7 @@ using System.Security.Principal;
 using LenovoLegionToolkit.CLI.Lib;
 using LenovoLegionToolkit.Lib;
 using LenovoLegionToolkit.Lib.Controllers;
+using LenovoLegionToolkit.Lib.Controllers.GodMode;
 using LenovoLegionToolkit.Lib.Controllers.Sensors;
 using LenovoLegionToolkit.Lib.Listeners;
 using LenovoLegionToolkit.Lib.Settings;
@@ -99,5 +100,14 @@ public class AuditHardeningTests
         controller.Dispose();
 
         Assert.IsFalse(controller.IsStarted);
+    }
+
+    [TestMethod]
+    public void GodModeController_ExposesApplyFanTableAsyncForPlugins()
+    {
+        var method = typeof(GodModeController).GetMethod(nameof(GodModeController.ApplyFanTableAsync), Type.EmptyTypes);
+        Assert.IsNotNull(method, "GodModeController.ApplyFanTableAsync() is required by the CustomFanCurve plugin.");
+        Assert.IsTrue(method.IsPublic);
+        Assert.AreEqual(typeof(Task), method.ReturnType);
     }
 }
